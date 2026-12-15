@@ -1,25 +1,127 @@
+<!-- index.html -->
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="prism">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AstroDX Rating Viewer</title>
+  <title>AstroDX Rating Viewer — maimai DX PRiSM PLUS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=M+PLUS+Rounded+1c:wght@500;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
 <body>
+  <!-- maimai DX PRiSM PLUS Ambient Sky Backdrop -->
+  <div id="prism-backdrop" aria-hidden="true">
+    <!-- Translucent Pastel Rainbow Arc -->
+    <svg class="prism-rainbow" viewBox="0 0 1440 520" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="prism-rb-fade" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72"/>
+          <stop offset="65%" stop-color="#ffffff" stop-opacity="0.35"/>
+          <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+        </linearGradient>
+        <mask id="prism-rb-mask">
+          <rect width="1440" height="520" fill="url(#prism-rb-fade)"/>
+        </mask>
+      </defs>
+      <g mask="url(#prism-rb-mask)" fill="none" stroke-linecap="round">
+        <path d="M -80 510 A 800 540 0 0 1 1520 510" stroke="#ff9ec7" stroke-width="24" opacity="0.52"/>
+        <path d="M -56 510 A 776 516 0 0 1 1496 510" stroke="#ffd27d" stroke-width="24" opacity="0.52"/>
+        <path d="M -32 510 A 752 492 0 0 1 1472 510" stroke="#fff394" stroke-width="24" opacity="0.55"/>
+        <path d="M -8 510 A 728 468 0 0 1 1448 510" stroke="#98f5c2" stroke-width="24" opacity="0.50"/>
+        <path d="M 16 510 A 704 444 0 0 1 1424 510" stroke="#7de2ff" stroke-width="24" opacity="0.52"/>
+        <path d="M 40 510 A 680 420 0 0 1 1400 510" stroke="#c3a6ff" stroke-width="24" opacity="0.50"/>
+      </g>
+    </svg>
+
+    <!-- Glowing Pastel Crescent Moon (Top Right) -->
+    <svg class="prism-moon" viewBox="0 0 180 180">
+      <defs>
+        <linearGradient id="prism-moon-grad" x1="15%" y1="10%" x2="85%" y2="90%">
+          <stop offset="0%" stop-color="#d7fff3"/>
+          <stop offset="50%" stop-color="#96f2ff"/>
+          <stop offset="100%" stop-color="#cbb7ff"/>
+        </linearGradient>
+        <filter id="prism-moon-glow" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="8" result="blur"/>
+          <feMerge>
+            <feMergeNode in="blur"/>
+            <feMergeNode in="SourceGraphic"/>
+          </feMerge>
+        </filter>
+      </defs>
+      <path filter="url(#prism-moon-glow)" fill="url(#prism-moon-grad)" stroke="#ffffff" stroke-width="3"
+        d="M112 22 C70 28 42 66 48 108 C54 148 92 172 132 162 C98 160 74 134 74 96 C74 58 92 34 112 22 Z"/>
+      <!-- Tiny twin sparkle stars near moon -->
+      <path class="moon-star" fill="#ffffff" d="M126 58 L130 68 L140 72 L130 76 L126 86 L122 76 L112 72 L122 68 Z"/>
+      <circle cx="96" cy="46" r="3" fill="#fff7b2" opacity="0.9"/>
+    </svg>
+
+    <!-- Floating 4-Point Prism Sparkles -->
+    <div class="prism-sparkles">
+      <span class="sparkle s1">✦</span>
+      <span class="sparkle s2">✦</span>
+      <span class="sparkle s3">✧</span>
+      <span class="sparkle s4">✦</span>
+      <span class="sparkle s5">✧</span>
+      <span class="sparkle s6">✦</span>
+      <span class="sparkle s7">✦</span>
+      <span class="sparkle s8">✧</span>
+    </div>
+
+    <!-- Layered Fluffy Pastel Clouds Along Bottom Edge -->
+    <svg class="prism-clouds" viewBox="0 0 1440 210" preserveAspectRatio="none">
+      <path class="cloud-back" d="M0 160 Q65 95 145 125 Q215 68 310 112 Q395 65 480 115 Q575 72 670 118 Q760 66 865 112 Q960 68 1055 118 Q1150 64 1245 115 Q1345 78 1440 130 L1440 210 L0 210 Z"/>
+      <path class="cloud-front" d="M-20 185 Q45 120 120 148 Q195 95 280 142 Q355 98 440 144 Q525 102 615 148 Q705 98 795 146 Q890 95 985 146 Q1080 100 1170 148 Q1265 96 1355 142 Q1415 118 1460 155 L1460 210 L-20 210 Z"/>
+    </svg>
+  </div>
+
   <header>
-    <button id="theme-toggle" aria-label="Toggle theme" title="Toggle color theme">
-      <svg id="sun-icon" class="theme-btn-icon hidden" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-      <svg id="moon-icon" class="theme-btn-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-    </button>
-    <h1>AstroDX Rating Viewer</h1>
-    <p id="status">Loading chart data...</p>
+    <div class="header-actions">
+      <button id="sync-header-badge" class="header-pill-btn hidden" type="button" title="Phone Wi-Fi Sync Status">
+        <span class="sync-dot"></span>
+        <span class="header-btn-text" id="sync-header-text">SYNC</span>
+      </button>
+      <button id="bgm-header-btn" class="header-pill-btn" type="button" title="Toggle PRiSM PLUS Music" aria-label="Toggle PRiSM PLUS Music">
+        <span class="bgm-note-icon">♪</span>
+        <span class="header-btn-text">BGM</span>
+      </button>
+      <button id="sfx-toggle" class="header-pill-btn active" type="button" title="Toggle Arcade UI SFX" aria-label="Toggle Arcade UI SFX">
+        <span class="sfx-icon">🔊</span>
+        <span class="header-btn-text">SFX</span>
+      </button>
+      <button id="theme-toggle" aria-label="Toggle theme" title="Switch PRiSM Sky / KALEIDXSCOPE Night">
+        <svg id="sun-icon" class="theme-btn-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <svg id="moon-icon" class="theme-btn-icon hidden" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </button>
+    </div>
+
+    <div class="prism-ver-badge">
+      <span class="ver-dot"></span>
+      <span>Ver.DX1.55-G · PRiSM PLUS</span>
+    </div>
+
+    <div class="prism-title-wrap">
+      <span class="title-sparkle left">✦</span>
+      <h1>AstroDX Rating Viewer</h1>
+      <span class="title-sparkle right">✦</span>
+    </div>
+    <div class="prism-subtitle-pill">maimai DX PRiSM PLUS EDITION</div>
+
+    <div class="prism-status-ribbon">
+      <span class="ribbon-tip left"></span>
+      <p id="status">Loading chart data...</p>
+      <span class="ribbon-tip right"></span>
+    </div>
   </header>
 
   <!-- Tab bar -->
   <nav id="tab-bar">
     <button class="tab active" data-tab="lookup">Constant Search</button>
+    <button class="tab" data-tab="preview">Chart Preview</button>
     <button class="tab" data-tab="upload">Upload Cache</button>
     <button class="tab disabled-tab" data-tab="all" disabled title="Upload cache to unlock">All Scores</button>
     <button class="tab disabled-tab" data-tab="b50" disabled title="Upload cache to unlock">Best 50</button>
@@ -29,8 +131,15 @@
   <!-- Constant Lookup tab -->
   <div id="tab-lookup">
     <section id="lookup-section">
+      <div class="prism-quick-bar">
+        <span class="quick-bar-label">✦ QUICK FILTER</span>
+        <button type="button" class="prism-pill-btn" id="lk-quick-prism-plus">✦ PRiSM PLUS Songs</button>
+        <button type="button" class="prism-pill-btn" id="lk-quick-prism">✦ PRiSM Songs</button>
+        <button type="button" class="prism-pill-btn ghost" id="lk-quick-reset">Reset Filters</button>
+      </div>
+
       <div class="lookup-search-grid">
-        <!-- Cột Trái (Left Column) -->
+        <!-- Left Column -->
         <div class="lookup-filter-col">
           <div class="lookup-filter-item">
             <span class="l-filter-label"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> Category</span>
@@ -57,7 +166,7 @@
           </div>
         </div>
         
-        <!-- Cột Phải (Right Column) -->
+        <!-- Right Column -->
         <div class="lookup-filter-col">
           <div class="lookup-filter-item">
             <span class="l-filter-label"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7V4a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3M9 22h6M12 17v5M5 17h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2z"/></svg> Title</span>
@@ -159,22 +268,87 @@
     </section>
   </div>
 
+  <!-- Chart Preview Tab (VSRG-Chart-Viewer) -->
+  <div id="tab-preview" class="hidden">
+    <section class="preview-shell">
+      <div class="preview-toolbar">
+        <div class="preview-toolbar-left">
+          <span class="preview-title-badge">✦ CHART PREVIEW</span>
+          <div id="preview-context-bar" class="hidden">
+            <span class="preview-song-label">Selected: <strong id="preview-song-title"></strong></span>
+            <button type="button" id="preview-copy-title" class="prism-pill-btn">Copy Title</button>
+          </div>
+        </div>
+        <div class="preview-toolbar-right">
+          <button type="button" id="preview-reload-btn" class="prism-pill-btn">Reload</button>
+          <button type="button" id="preview-fullscreen-btn" class="prism-pill-btn">Fullscreen</button>
+          <a href="https://shigexdw.github.io/VSRG-Chart-Viewer/" target="_blank" rel="noopener noreferrer" class="prism-pill-btn">Open Full Site ↗</a>
+        </div>
+      </div>
+      <div class="preview-hint-strip">
+        Powered by <strong>shigeXdw/VSRG-Chart-Viewer</strong> — open <strong>.adx</strong> packs, <strong>maidata.txt</strong> folders, or click <strong>Mai Notes</strong> inside the player to preview charts (includes Virtual Cabinet mode).
+      </div>
+      <div class="preview-frame-wrap">
+        <iframe id="chart-preview-frame" title="VSRG Chart Viewer — maimai / Simai / AstroDX Chart Preview" data-src="https://shigexdw.github.io/VSRG-Chart-Viewer/" allow="autoplay; fullscreen" allowfullscreen></iframe>
+      </div>
+    </section>
+  </div>
+
   <!-- Upload Cache Tab Wrapper -->
   <div id="tab-upload" class="hidden">
-    <section id="upload-section">
-      <label id="upload-area">
-        <input type="file" id="file-input" accept="*">
-        <div class="upload-icon-decor">
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="17 8 12 3 7 8"/>
-            <line x1="12" y1="3" x2="12" y2="15"/>
-          </svg>
+    <div id="phone-mode-banner" class="hidden">
+      <div class="phone-banner-badge">✦ PHONE SYNC MODE</div>
+      <div id="phone-banner-title">Tap the portal below and pick your AstroDX <code>cache</code> file</div>
+      <div id="phone-banner-sub">iPhone: Browse → On My iPhone → AstroDX → cache · Android: Android/data/com.Reflektone.AstroDX/files/cache</div>
+    </div>
+
+    <div class="upload-sync-grid">
+      <section id="upload-section">
+        <label id="upload-area">
+          <input type="file" id="file-input" accept="*">
+          <div class="upload-ring-badge">ENTRY · TOUCH OR DROP</div>
+          <div class="upload-icon-decor">
+            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+          </div>
+          <div class="upload-title">Import AstroDX Cache</div>
+          <div class="upload-hint">Drop your <code>cache</code> file here, or click to browse</div>
+        </label>
+      </section>
+
+      <section id="phone-sync-panel">
+        <div class="sync-panel-head">
+          <span class="sync-panel-badge">✦ PHONE WI-FI SYNC</span>
+          <span id="sync-status-pill" class="sync-status-pill offline">Checking sync server...</span>
         </div>
-        <div class="upload-title">Import AstroDX Cache</div>
-        <div class="upload-hint">Drop your <code>cache</code> file here, or click to browse</div>
-      </label>
-    </section>
+
+        <p class="sync-panel-desc">Scan with your phone camera on the same Wi-Fi, pick your AstroDX <code>cache</code> in your phone browser, and your PC updates automatically.</p>
+
+        <div id="sync-qr-wrap">
+          <div id="sync-qr-box" aria-label="Phone sync QR code"></div>
+        </div>
+
+        <div id="sync-url-row">
+          <input type="text" id="sync-phone-url" readonly value="Run start_sync_server.bat to enable LAN sync">
+          <button type="button" id="sync-copy-url" class="prism-pill-btn">Copy Link</button>
+        </div>
+
+        <div id="sync-last-info" class="sync-last-info">No synced cache yet.</div>
+
+        <div class="sync-actions">
+          <button type="button" id="sync-pull-now" class="prism-pill-btn">Sync Now</button>
+          <button type="button" id="sync-clear-btn" class="prism-pill-btn ghost">Clear Saved Cache</button>
+        </div>
+
+        <div class="sync-path-tips">
+          <div><strong>iOS (Files):</strong> Browse → On My iPhone → AstroDX → <code>cache</code></div>
+          <div><strong>Android:</strong> <code>Android/data/com.Reflektone.AstroDX/files/cache</code> (via Files / ZArchiver / Shizuku)</div>
+        </div>
+      </section>
+    </div>
   </div>
 
   <!-- All Scores tab -->
@@ -253,6 +427,17 @@
             <option value="combined">Combined</option>
           </select>
         </label>
+        <label>Template:
+          <select id="b50-template-select"></select>
+        </label>
+      </div>
+      <div class="b50-profile-controls">
+        <label>Player:
+          <input type="text" id="b50-player-input" placeholder="Player Name" maxlength="24">
+        </label>
+        <button id="b50-avatar-picker-btn" type="button" class="b50-avatar-upload-btn">Choose Avatar</button>
+        <input type="file" id="b50-avatar-input" accept="image/*" class="hidden">
+        <button id="b50-avatar-reset" type="button" class="hidden" title="Reset to default Salt PRiSM PLUS avatar">Reset</button>
       </div>
       <div id="b50-new-versions" class="hidden">
         <span class="bv-label">New chart versions:</span>
@@ -264,30 +449,42 @@
       <span id="b50-exclude-info" class="hidden"></span>
     </section>
 
-    <div id="b50-capture">
+    <div class="b50-board-scroll">
+    <div id="b50-capture" data-template="prism-plus">
     <div id="b50-header">
-      <div class="b50-header-stats">
-        <div class="b50-header-block">
-          <span class="b50-header-label old">OLD 35</span>
-          <span class="b50-header-value" id="b50-old-sum">0</span>
-          <span class="b50-header-avg">avg <span id="b50-old-avg">0</span></span>
-        </div>
-        <div class="b50-header-block">
-          <span class="b50-header-label new">NEW 15</span>
-          <span class="b50-header-value" id="b50-new-sum">0</span>
-          <span class="b50-header-avg">avg <span id="b50-new-avg">0</span></span>
+      <div class="b50-profile-left">
+        <button type="button" id="b50-avatar-frame-btn" class="b50-avatar-frame" title="Click to choose maimai avatar">
+          <img id="b50-avatar-img" src="assets/avatars/550105.png" alt="Player avatar">
+        </button>
+
+        <div class="b50-profile-stack">
+          <div class="b50-name-bar">
+            <span id="b50-player-display">AstroDX</span>
+          </div>
+          <div class="b50-meta-row">
+            <span class="b50-header-total-value" id="b50-total">0</span>
+            <span class="b50-date-pill" id="b50-date"></span>
+            <div class="b50-pool-pills">
+              <span class="b50-pool-chip old">OLD <strong id="b50-old-sum">0</strong> <em>(avg <span id="b50-old-avg">0</span>)</em></span>
+              <span class="b50-pool-chip new">NEW <strong id="b50-new-sum">0</strong> <em>(avg <span id="b50-new-avg">0</span>)</em></span>
+              <span class="b50-pool-chip tot">AVG <strong id="b50-total-avg">0</strong></span>
+            </div>
+          </div>
         </div>
       </div>
-      <div class="b50-header-total">
-        <span class="b50-header-total-label">TOTAL</span>
-        <span class="b50-header-total-value" id="b50-total">0</span>
-        <span class="b50-header-avg">avg <span id="b50-total-avg">0</span></span>
+
+      <div class="b50-version-logo">
+        <img id="b50-logo-img" src="assets/logos/prism-plus.png" alt="maimai DX PRiSM PLUS">
       </div>
     </div>
 
     <section id="b50-top-plays"></section>
 
-    <div id="b50-footer">Generated with AstroDX Rating Viewer</div>
+    <div id="b50-footer">
+      <span id="b50-footer-version">AstroDX Rating Viewer · maimai DX PRiSM PLUS</span>
+      <span>Best 50 Board</span>
+    </div>
+    </div>
     </div>
 
     <section id="b50-table-section">
@@ -334,7 +531,7 @@
     <div class="modal-content">
       <button id="modal-close" aria-label="Close modal">&times;</button>
       <div class="modal-header">
-        <h2>Your Best 50 Board is Ready!</h2>
+        <h2>✦ Your Best 50 Board is Ready!</h2>
         <p>Right-click the board below and select <strong>"Save image as..."</strong> to save it.</p>
       </div>
       <div id="modal-body"></div>
@@ -347,7 +544,7 @@
     <div class="modal-content manual-modal-content">
       <button id="manual-modal-close" aria-label="Close modal">&times;</button>
       <div class="modal-header">
-        <h2>Record Recent Play</h2>
+        <h2>✦ Record Recent Play</h2>
         <p id="manual-song-title">Song Name</p>
       </div>
       <div class="modal-body-form">
@@ -373,6 +570,128 @@
       </div>
     </div>
   </div>
+
+  <!-- Official maimai Avatar Picker Modal -->
+  <div id="avatar-picker-modal" class="hidden">
+    <div class="modal-overlay" id="avatar-modal-overlay-btn"></div>
+    <div class="modal-content avatar-modal-content">
+      <button id="avatar-modal-close" aria-label="Close modal">&times;</button>
+      <div class="modal-header">
+        <h2>✦ Choose maimai Avatar</h2>
+        <p>Pick an official maimai DX character icon or upload your own image.</p>
+      </div>
+      <div class="avatar-modal-body">
+        <div class="avatar-toolbar">
+          <div class="avatar-mode-tabs">
+            <button type="button" id="avatar-tab-featured" class="avatar-tab-btn active">Featured (Offline)</button>
+            <button type="button" id="avatar-tab-all" class="avatar-tab-btn">All Official Icons (1,059)</button>
+          </div>
+          <input type="text" id="avatar-search-input" placeholder="Search character / genre / ID...">
+          <label class="b50-avatar-upload-btn" for="b50-avatar-input">+ Upload Custom Image</label>
+        </div>
+        <div id="avatar-grid" class="avatar-grid"></div>
+        <div class="avatar-footer-bar">
+          <span id="avatar-picker-status">Showing featured maimai DX icons</span>
+          <div class="avatar-page-btns">
+            <button type="button" id="avatar-prev-page" class="hidden">‹ Prev</button>
+            <button type="button" id="avatar-next-page" class="hidden">Next ›</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-Place Song Chart + Music Preview Modal -->
+  <div id="song-preview-modal" class="hidden">
+    <div class="modal-overlay" id="song-preview-overlay-btn"></div>
+    <div class="modal-content song-preview-modal-content">
+      <button id="song-preview-close" aria-label="Close modal">&times;</button>
+      <div class="modal-header sp-header-row">
+        <img id="sp-jacket" class="hidden" alt="Song jacket">
+        <div class="sp-header-meta">
+          <h2 id="sp-title">Song Preview</h2>
+          <div class="sp-badges">
+            <span id="sp-diff-badge" class="sp-badge">MASTER</span>
+            <span id="sp-type-badge" class="sp-badge">DX</span>
+            <span id="sp-level-badge" class="sp-badge">14.0</span>
+            <span id="sp-score-badge" class="sp-badge hidden"></span>
+          </div>
+        </div>
+      </div>
+      <div class="song-preview-body">
+        <div class="sp-toolbar">
+          <div class="avatar-mode-tabs sp-mode-tabs">
+            <button type="button" id="sp-mode-video" class="avatar-tab-btn active">▶ Chart + Music (YouTube)</button>
+            <button type="button" id="sp-mode-mainotes" class="avatar-tab-btn">✦ Interactive Simai (Mai Notes)</button>
+            <button type="button" id="sp-mode-vsrg" class="avatar-tab-btn">🕹 Open in VSRG Viewer</button>
+          </div>
+          <a id="sp-ext-link" href="#" target="_blank" rel="noopener noreferrer" class="prism-pill-btn hidden">Open External ↗</a>
+        </div>
+        <div id="sp-video-picker" class="sp-video-picker hidden"></div>
+        <div id="sp-status" class="sp-status">Loading chart & music preview...</div>
+        <div class="sp-stage">
+          <iframe id="sp-iframe" src="about:blank" title="Song Chart and Music Preview" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating PRiSM PLUS Music & SFX Dock -->
+  <aside id="prism-bgm-dock" class="collapsed" aria-label="PRiSM PLUS Music Player">
+    <div class="bgm-panel">
+      <div class="bgm-panel-header">
+        <span class="bgm-badge">✦ PRiSM PLUS SOUND</span>
+        <a id="bgm-yt-link" href="https://www.youtube.com/watch?v=JgOyyzKdVEg" target="_blank" rel="noopener noreferrer" title="Open track on YouTube">YouTube ↗</a>
+      </div>
+
+      <div class="bgm-field">
+        <label for="bgm-track-select">Track</label>
+        <select id="bgm-track-select"></select>
+      </div>
+
+      <div class="bgm-transport">
+        <button id="bgm-prev-btn" type="button" class="bgm-ctrl-btn" title="Previous Track" aria-label="Previous Track">⏮</button>
+        <button id="bgm-panel-play-btn" type="button" class="bgm-ctrl-btn primary" title="Play / Pause" aria-label="Play or Pause">▶ Play</button>
+        <button id="bgm-next-btn" type="button" class="bgm-ctrl-btn" title="Next Track" aria-label="Next Track">⏭</button>
+      </div>
+
+      <div class="bgm-vol-row">
+        <span class="bgm-vol-label">VOL</span>
+        <input type="range" id="bgm-volume" min="0" max="100" value="45" aria-label="Music volume">
+        <span id="bgm-volume-val">45%</span>
+      </div>
+
+      <div class="bgm-extras-row">
+        <label class="bgm-sfx-check">
+          <input type="checkbox" id="bgm-sfx-toggle" checked>
+          <span>Arcade UI SFX</span>
+        </label>
+        <label class="bgm-local-btn">
+          <input type="file" id="bgm-file-input" accept="audio/*">
+          <span>+ Local MP3/OGG</span>
+        </label>
+      </div>
+
+      <div id="bgm-status-text" class="bgm-status-text">Ready — click Play to stream PRiSM PLUS BGM</div>
+    </div>
+
+    <div class="bgm-pill">
+      <div class="bgm-disc" aria-hidden="true">
+        <span class="bgm-disc-core"></span>
+      </div>
+      <div class="bgm-pill-info" id="bgm-expand-area">
+        <span class="bgm-pill-kicker">PRiSM PLUS BGM</span>
+        <span id="bgm-track-label" class="bgm-track-label">PRiSM PLUS Entry / Title BGM</span>
+      </div>
+      <button id="bgm-play-btn" type="button" class="bgm-pill-play" title="Play / Pause BGM" aria-label="Play or Pause BGM">▶</button>
+      <button id="bgm-expand-btn" type="button" class="bgm-pill-expand" title="Open Music Controls" aria-label="Expand Music Player">▲</button>
+    </div>
+
+    <div id="yt-bgm-mount" aria-hidden="true"></div>
+    <audio id="local-bgm-audio" loop></audio>
+  </aside>
+
+  <div id="sync-toast" class="hidden" role="status" aria-live="polite"></div>
 
   <script src="app.js"></script>
 </body>
