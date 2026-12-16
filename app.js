@@ -1793,6 +1793,63 @@ function createPreviewNameCell(s) {
 let activeSongPreview = null;
 let activeSongPreviewMode = "video";
 
+const MAINOTES_DIFF_KEY = {
+  basic: "bas",
+  advanced: "adv",
+  expert: "exp",
+  master: "mas",
+  "re:master": "remas",
+};
+
+function normalizeMatchText(text) {
+  const nfkc = String(text || "").normalize("NFKC").toLowerCase();
+  const cleaned = nfkc.replace(/[^0-9a-z\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]+/g, "");
+  return cleaned || nfkc.trim();
+}
+
+let maiNotesIndexPromise = null;
+function ensureMaiNotesIndex() {
+  if (maiNotesIndexPromise) return maiNotesIndexPromise;
+  maiNotesIndexPromise = fetch("data/mainotes_index.json", { cache: "default" })
+    .then(res => (res.ok ? res.json() : null))
+    .then(data => (data && data.index ? data.index : null))
+    .catch(() => {
+      maiNotesIndexPromise = null;
+      return null;
+    });
+  return maiNotesIndexPromise;
+}
+
+function lookupMaiNotesStatic(index, title, diff, chartType) {
+  if (!index || !title) return null;
+  let entry = index[normalizeMatchText(title)];
+  if (!entry) {
+    const normLow = normalizeTitle(title).toLowerCase();
+    const alias = songAliases[normLow];
+    if (alias) entry = index[normalizeMatchText(alias)];
+  }
+  if (!entry) return null;
+
+  const diffKey = MAINOTES_DIFF_KEY[(diff || "Master").trim().toLowerCase()] || "mas";
+  const wantType = (chartType || "").trim().toUpperCase();
+  const typeOrder = wantType === "ST" ? ["ST", "DX"] : ["DX", "ST"];
+
+  for (const t of typeOrder) {
+    const bucket = entry[t];
+    if (bucket && bucket[diffKey]) {
+      const uuid = bucket[diffKey];
+      return {
+        uuid,
+        title: entry.t || title,
+        type: t,
+        playerUrl: `https://mai-notes.com/player/${uuid}`,
+        proxyPlayerUrl: `/api/proxy/mainotes/player/${uuid}`,
+      };
+    }
+  }
+  return null;
+}
+
 function closeSongPreviewModal() {
   const modal = document.getElementById("song-preview-modal");
   const iframe = document.getElementById("sp-iframe");
@@ -1837,7 +1894,18 @@ async function loadSongPreviewMode(mode) {
 
     if (!syncServerOnline) {
       if (iframe) iframe.src = "about:blank";
-      if (statusEl) statusEl.textContent = "Start sync_server.py (start_sync_server.bat) for auto YouTube chart + music playback, or use Interactive Simai / Search YouTube.";
+      if (picker) {
+        const chip = document.createElement("a");
+        chip.className = "sp-video-chip active";
+        chip.href = ytSearchUrl;
+        chip.target = "_blank";
+        chip.rel = "noopener noreferrer";
+        chip.style.textDecoration = "none";
+        chip.textContent = `▶ Open "${info.title}" (${info.difficulty || "Master"}) Chart + Music on YouTube ↗`;
+        picker.appendChild(chip);
+        picker.classList.remove("hidden");
+      }
+      if (statusEl) statusEl.textContent = "Static mode (no local server): open YouTube chart + music in a new tab, or use Interactive Simai right here.";
       return;
     }
 
@@ -1911,14 +1979,32 @@ async function loadSongPreviewMode(mode) {
       extLink.classList.remove("hidden");
     }
 
-    if (!syncServerOnline) {
-      if (iframe) iframe.src = `https://mai-notes.com/level/${fallbackSlug}`;
-      if (statusEl) statusEl.textContent = "Opened Mai Notes level list (run start_sync_server.bat for automatic exact-chart lookup).";
-      return;
-    }
-
     if (statusEl) statusEl.textContent = `Looking up "${info.title}" (${info.difficulty}, Lv ${visLv}) on Mai Notes...`;
     try {
+      const staticIndex = await ensureMaiNotesIndex();
+      if (!activeSongPreview || activeSongPreviewMode !== "mainotes") return;
+
+      const hit = lookupMaiNotesStatic(staticIndex, info.title, info.difficulty, info.chartType);
+      if (hit) {
+        if (iframe) iframe.src = syncServerOnline ? hit.proxyPlayerUrl : hit.playerUrl;
+        if (extLink) {
+          extLink.href = hit.playerUrl;
+          extLink.textContent = "Open Player ↗";
+        }
+        if (statusEl) {
+          statusEl.textContent = syncServerOnline
+            ? `Interactive Simai chart ready (English): ${hit.title} (${info.difficulty})`
+            : `Interactive Simai chart ready: ${hit.title} (${info.difficulty})`;
+        }
+        return;
+      }
+
+      if (!syncServerOnline) {
+        if (iframe) iframe.src = `https://mai-notes.com/level/${fallbackSlug}`;
+        if (statusEl) statusEl.textContent = `Exact chart not indexed yet for "${info.title}" (Lv.${visLv}) — showing Mai Notes level list.`;
+        return;
+      }
+
       const qs = new URLSearchParams({
         title: info.title,
         diff: info.difficulty || "Master",
@@ -2003,7 +2089,7 @@ function openSongPreviewModal(songInfo) {
   }
 
   if (modal) modal.classList.remove("hidden");
-  loadSongPreviewMode("video");
+  loadSongPreviewMode(syncServerOnline ? "video" : "mainotes");
 }
 
 function setupSongPreviewModal() {
