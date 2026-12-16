@@ -12,7 +12,27 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
-<body>
+<body class="start-screen-open">
+  <!-- Fullscreen maimai DX PRiSM Title / Start Screen -->
+  <div id="prism-start-screen" role="dialog" aria-modal="true" aria-label="maimai DX PRiSM Start Screen">
+    <video id="start-bg-video" class="start-bg-video" autoplay muted loop playsinline preload="auto" poster="assets/start/prism_title_poster.webp">
+      <source src="assets/start/prism_title_loop.mp4" type="video/mp4">
+    </video>
+    <div class="start-circle-aura" aria-hidden="true"></div>
+    <div class="start-top-controls">
+      <button id="start-sound-btn" class="start-icon-btn" type="button" title="Toggle PRiSM BGM" aria-label="Toggle PRiSM BGM">
+        <span class="start-sound-glyph">♪</span>
+        <span id="start-sound-label">BGM</span>
+      </button>
+      <button id="start-enter-btn" class="start-icon-btn primary" type="button" title="Enter Rating Viewer" aria-label="Enter Rating Viewer">
+        <span>▶</span>
+        <span>START</span>
+      </button>
+    </div>
+    <div id="start-audio-hint" class="start-audio-hint">♪ PRiSM BGM · Click anywhere or press Space / Enter to start</div>
+    <div class="start-flash-layer" aria-hidden="true"></div>
+  </div>
+
   <!-- maimai DX PRiSM PLUS Ambient Sky Backdrop -->
   <div id="prism-backdrop" aria-hidden="true">
     <!-- Translucent Pastel Rainbow Arc -->
@@ -88,6 +108,9 @@
       <button id="bgm-header-btn" class="header-pill-btn" type="button" title="Toggle PRiSM PLUS Music" aria-label="Toggle PRiSM PLUS Music">
         <span class="bgm-note-icon">♪</span>
         <span class="header-btn-text">BGM</span>
+      </button>
+      <button id="start-reopen-btn" class="header-pill-btn" type="button" title="Return to PRiSM Start Screen" aria-label="Return to PRiSM Start Screen">
+        <span class="header-btn-text">TITLE</span>
       </button>
       <button id="sfx-toggle" class="header-pill-btn active" type="button" title="Toggle Arcade UI SFX" aria-label="Toggle Arcade UI SFX">
         <span class="sfx-icon">🔊</span>

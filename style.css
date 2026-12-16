@@ -3527,3 +3527,147 @@ tr.diff-remaster td:nth-child(7) { color: var(--diff-remaster); }
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ═══ maimai DX PRiSM Start Screen Overlay ═══ */
+body.start-screen-open {
+  overflow: hidden;
+}
+
+#prism-start-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 20000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: pointer;
+  background: #86d6ff url("assets/start/prism_title_poster.webp") center / cover no-repeat;
+  user-select: none;
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 0.52s cubic-bezier(0.22, 1, 0.36, 1), transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#prism-start-screen.hidden {
+  display: none !important;
+}
+
+#prism-start-screen.entering {
+  opacity: 0;
+  transform: scale(1.045);
+  pointer-events: none;
+}
+
+.start-bg-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.start-circle-aura {
+  position: relative;
+  width: min(72vh, 72vw);
+  height: min(72vh, 72vw);
+  border-radius: 50%;
+  pointer-events: none;
+  box-shadow:
+    0 0 38px rgba(125, 226, 255, 0.22),
+    inset 0 0 28px rgba(255, 255, 255, 0.12);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+#prism-start-screen:hover .start-circle-aura {
+  transform: scale(1.015);
+  box-shadow:
+    0 0 54px rgba(125, 226, 255, 0.36),
+    inset 0 0 34px rgba(255, 255, 255, 0.2);
+}
+
+.start-top-controls {
+  position: absolute;
+  top: 16px;
+  right: 18px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.start-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(164, 210, 255, 0.45);
+  background: rgba(15, 24, 58, 0.82);
+  color: #e8f4ff;
+  font-family: var(--font-family);
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(10, 18, 48, 0.35);
+  transition: var(--transition);
+}
+
+.start-icon-btn:hover {
+  transform: translateY(-1px);
+  border-color: #7de2ff;
+  background: rgba(20, 34, 82, 0.92);
+}
+
+.start-icon-btn.active {
+  border-color: #38e4ff;
+  color: #ffffff;
+  background: linear-gradient(135deg, rgba(16, 40, 96, 0.92), rgba(49, 28, 102, 0.92));
+  box-shadow: 0 0 16px rgba(56, 228, 255, 0.45);
+}
+
+.start-icon-btn.primary {
+  background: linear-gradient(135deg, rgba(24, 152, 232, 0.9), rgba(124, 107, 255, 0.9));
+  border-color: rgba(255, 255, 255, 0.78);
+  color: #ffffff;
+}
+
+.start-audio-hint {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(15, 24, 58, 0.76);
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  color: #f4f8ff;
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 6px 18px rgba(10, 18, 48, 0.32);
+  pointer-events: none;
+}
+
+.start-flash-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at center, rgba(255, 255, 255, 0.96) 0%, rgba(160, 240, 255, 0.72) 45%, rgba(255, 190, 235, 0.35) 100%);
+  transition: opacity 0.28s ease;
+}
+
+#prism-start-screen.entering .start-flash-layer {
+  opacity: 1;
+}

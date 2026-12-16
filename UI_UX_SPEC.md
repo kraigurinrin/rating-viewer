@@ -75,7 +75,9 @@ Defined in [style.css](file:///d:/projects/rating-viewer-main/style.css).
 
 ## 3. Screen & Tab UX Architecture
 
-### 3.1 Tabs
+### 3.1 Start Screen (`#prism-start-screen`) & Tabs
+
+- **PRiSM Title Start Screen (`#prism-start-screen`)**: Full-viewport animated opening screen powered by real `MyAstroDX` title visuals ([assets/start/prism_title_loop.mp4](file:///d:/projects/rating-viewer-main/assets/start/prism_title_loop.mp4) with [assets/start/prism_title_poster.webp](file:///d:/projects/rating-viewer-main/assets/start/prism_title_poster.webp) poster), top-right BGM/Start controls (`#start-sound-btn`, `#start-enter-btn`), live audio status hint (`#start-audio-hint`), and seamless radial prism flash entry (`prism_aime.ogg` SFX) that keeps `prism_title_bgm.mp3` playing into the main app. Automatically skipped when `?phone=1` and reopenable anytime via header `TITLE` (`#start-reopen-btn`).
 
 | Tab ID | Label | Core UX & Controls |
 | :--- | :--- | :--- |
@@ -130,11 +132,11 @@ Implemented in [app.js](file:///d:/projects/rating-viewer-main/app.js) (`PRISM_B
 
 ### 4.1 Title Song & BGM Playlist (`PRISM_BGM_TRACKS`)
 
-| ID | Track Title | Artist / Source Label | Playback Source | Video ID | Loop Window (s) |
+| ID | Track Title | Artist / Source Label | Playback Source | File / Video ID | Loop Window (s) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `entry` *(Title Song)* | **PRiSM PLUS Entry / Title BGM** | `Rintaro Soma · System BGM` | YouTube IFrame API | `JgOyyzKdVEg` | `0` – `51` |
+| `entry` *(Title Song)* | **PRiSM Entry / Title BGM (Real Audio)** | `Rintaro Soma · System BGM` | Bundled MP3 | [assets/audio/prism_title_bgm.mp3](file:///d:/projects/rating-viewer-main/assets/audio/prism_title_bgm.mp3) | Endless loop |
+| `result` | **PRiSM Result BGM (Real Audio)** | `System BGM` | Bundled OGG | [assets/audio/prism_result.ogg](file:///d:/projects/rating-viewer-main/assets/audio/prism_result.ogg) | Endless loop |
 | `prism-rhythm` | **Prism △▽ Rhythm (PRiSM Theme)** | `Shoichiro Hirata feat. Sana` | YouTube IFrame API | `EOAVjC2X4v0` | `0` – full |
-| `result` | **PRiSM Result BGM** | `System BGM` | YouTube IFrame API | `JgOyyzKdVEg` | `52` – `87` |
 | `result-clear` | **PRiSM Result Cleared BGM** | `System BGM` | YouTube IFrame API | `JgOyyzKdVEg` | `88` – `122` |
 | `memorial` | **PRiSM Memorial BGM** | `System BGM` | YouTube IFrame API | `JgOyyzKdVEg` | `123` – `171` |
 | `kaleidxscope` | **KALEIDXSCOPE Entry BGM** | `System BGM` | YouTube IFrame API | `JgOyyzKdVEg` | `172` – `201` |
@@ -148,13 +150,18 @@ Implemented in [app.js](file:///d:/projects/rating-viewer-main/app.js) (`PRISM_B
 
 ### 4.2 Arcade UI SFX (`playUiSfx()`)
 
-Synthesized in real time via Web Audio API (`AudioContext`, toggleable via `#sfx-toggle` and `#bgm-sfx-toggle`):
+Plays real bundled cabinet OGG sounds (with automatic Web Audio oscillator fallback), toggleable via `#sfx-toggle` and `#bgm-sfx-toggle`:
 
-| Preset | Tone 1 | Tone 2 | Tone 3 |
-| :--- | :--- | :--- | :--- |
-| `click` | `1046.50 Hz` triangle · `55ms` · gain `0.08` | `1567.98 Hz` sine · `+25ms`, `75ms` · gain `0.07` | — |
-| `tab` | `880.00 Hz` sine · `50ms` · gain `0.07` | `1318.50 Hz` triangle · `+30ms`, `80ms` · gain `0.08` | — |
-| `confirm` | `783.99 Hz` triangle · `60ms` · gain `0.07` | `1046.50 Hz` triangle · `+45ms`, `70ms` · gain `0.08` | `1567.98 Hz` sine · `+90ms`, `140ms` · gain `0.09` |
+| Preset | Real Audio Asset | Web Audio Fallback |
+| :--- | :--- | :--- |
+| `click` / `tab` | [assets/audio/sfx_ui_forward.ogg](file:///d:/projects/rating-viewer-main/assets/audio/sfx_ui_forward.ogg) | Dual `1046.5 Hz` / `880 Hz` chime |
+| `back` | [assets/audio/sfx_ui_backward.ogg](file:///d:/projects/rating-viewer-main/assets/audio/sfx_ui_backward.ogg) | Dual chime |
+| `confirm` / `entry` | [assets/audio/prism_aime.ogg](file:///d:/projects/rating-viewer-main/assets/audio/prism_aime.ogg) | Triple `784→1047→1568 Hz` entry triad |
+
+### 5.2b Start Screen Video & Audio Assets (`assets/start/`, `assets/audio/`)
+
+- **Start Screen Loop**: `assets/start/prism_title_loop.mp4` (`1280×720`, H.264 `yuv420p`, `~871 KB`) + `assets/start/prism_title_poster.webp` (`1920×1080`, `~143 KB`).
+- **Bundled Audio**: `assets/audio/prism_title_bgm.mp3`, `assets/audio/prism_result.ogg`, `assets/audio/prism_aime.ogg`, `assets/audio/sfx_ui_forward.ogg`, `assets/audio/sfx_ui_backward.ogg`.
 
 ---
 

@@ -3274,15 +3274,24 @@ function setupTheme() {
 // ── maimai DX PRiSM PLUS Music & Arcade SFX ──────────────────────────────────
 
 const PRISM_BGM_TRACKS = [
-  { id: "entry", name: "PRiSM PLUS Entry / Title BGM", artist: "Rintaro Soma · System BGM", source: "youtube", videoId: "JgOyyzKdVEg", start: 0, end: 51 },
+  { id: "entry", name: "PRiSM Entry / Title BGM (Real Audio)", artist: "Rintaro Soma · System BGM", source: "local", url: "assets/audio/prism_title_bgm.mp3" },
+  { id: "result", name: "PRiSM Result BGM (Real Audio)", artist: "System BGM", source: "local", url: "assets/audio/prism_result.ogg" },
   { id: "prism-rhythm", name: "Prism △▽ Rhythm (PRiSM Theme)", artist: "Shoichiro Hirata feat. Sana", source: "youtube", videoId: "EOAVjC2X4v0", start: 0, end: null },
-  { id: "result", name: "PRiSM Result BGM", artist: "System BGM", source: "youtube", videoId: "JgOyyzKdVEg", start: 52, end: 87 },
   { id: "result-clear", name: "PRiSM Result Cleared BGM", artist: "System BGM", source: "youtube", videoId: "JgOyyzKdVEg", start: 88, end: 122 },
   { id: "memorial", name: "PRiSM Memorial BGM", artist: "System BGM", source: "youtube", videoId: "JgOyyzKdVEg", start: 123, end: 171 },
   { id: "kaleidxscope", name: "KALEIDXSCOPE Entry BGM", artist: "System BGM", source: "youtube", videoId: "JgOyyzKdVEg", start: 172, end: 201 },
   { id: "system-full", name: "PRiSM System BGM Full Mix", artist: "maimai DX PRiSM", source: "youtube", videoId: "D6eHqbYiM9s", start: 0, end: null },
   { id: "synth", name: "PRiSM Sky Chime (Offline Synth)", artist: "Built-in Web Audio Loop", source: "synth" },
 ];
+
+const REAL_SFX_URLS = {
+  click: "assets/audio/sfx_ui_forward.ogg",
+  tab: "assets/audio/sfx_ui_forward.ogg",
+  back: "assets/audio/sfx_ui_backward.ogg",
+  confirm: "assets/audio/prism_aime.ogg",
+  entry: "assets/audio/prism_aime.ogg",
+};
+const _realSfxCache = {};
 
 let sharedAudioCtx = null;
 let sfxEnabled = localStorage.getItem("prismSfxEnabled") !== "false";
@@ -3297,8 +3306,7 @@ function getAudioCtx() {
   return sharedAudioCtx;
 }
 
-function playUiSfx(type = "click") {
-  if (!sfxEnabled) return;
+function playSynthSfxFallback(type = "click") {
   const ctx = getAudioCtx();
   if (!ctx) return;
   const now = ctx.currentTime;
@@ -3332,6 +3340,28 @@ function playUiSfx(type = "click") {
     osc.start(now + note.delay);
     osc.stop(now + note.delay + note.dur + 0.02);
   }
+}
+
+function playUiSfx(type = "click") {
+  if (!sfxEnabled) return;
+  const src = REAL_SFX_URLS[type] || REAL_SFX_URLS.click;
+  if (src) {
+    try {
+      if (!_realSfxCache[src]) {
+        const preload = new Audio(src);
+        preload.preload = "auto";
+        _realSfxCache[src] = preload;
+      }
+      const inst = _realSfxCache[src].cloneNode();
+      inst.volume = (type === "entry" || type === "confirm") ? 0.65 : 0.45;
+      const p = inst.play();
+      if (p && typeof p.catch === "function") {
+        p.catch(() => playSynthSfxFallback(type));
+      }
+      return;
+    } catch (_) {}
+  }
+  playSynthSfxFallback(type);
 }
 
 class PrismSynthEngine {
@@ -3498,6 +3528,7 @@ function initPrismAudio() {
     if (playBtn) playBtn.textContent = isPlaying ? "⏸" : "▶";
     if (panelPlayBtn) panelPlayBtn.textContent = isPlaying ? "⏸ Pause" : "▶ Play";
     if (headerBgmBtn) headerBgmBtn.classList.toggle("active", isPlaying);
+    window.dispatchEvent(new CustomEvent("prism-bgm-state", { detail: { isPlaying, track } }));
   }
 
   function stopAllPlayback() {
@@ -3605,7 +3636,7 @@ function initPrismAudio() {
     }
   }
 
-  function playCurrentTrack() {
+  async function playCurrentTrack() {
     const track = tracks[currentIdx];
     stopAllPlayback();
     isPlaying = true;
@@ -3615,21 +3646,36 @@ function initPrismAudio() {
       synth.start();
       setStatus("Playing built-in PRiSM Sky Chime Synth");
       updateUi();
-      return;
+      return true;
     }
 
     if (track.source === "local" && localAudio) {
-      localAudio.src = track.url;
+      if (localAudio.getAttribute("data-track-url") !== track.url) {
+        localAudio.src = track.url;
+        localAudio.setAttribute("data-track-url", track.url);
+      }
       localAudio.volume = parseInt(volSlider.value, 10) / 100;
-      localAudio.play()
-        .then(() => setStatus(`Playing local file: ${track.name}`))
-        .catch(() => fallbackToSynth("Could not play local audio — switched to PRiSM Synth"));
       updateUi();
-      return;
+      try {
+        await localAudio.play();
+        setStatus(`Playing: ${track.name}`);
+        updateUi();
+        return true;
+      } catch (err) {
+        if (err && err.name === "NotAllowedError") {
+          isPlaying = false;
+          setStatus("Tap ▶ or click anywhere to start PRiSM BGM");
+          updateUi();
+          return false;
+        }
+        fallbackToSynth("Could not play local audio — switched to PRiSM Synth");
+        return false;
+      }
     }
 
     updateUi();
     ensureYtPlayerAndPlay(track);
+    return true;
   }
 
   function togglePlay() {
@@ -3731,9 +3777,156 @@ function initPrismAudio() {
     });
   }
 
+  let mutedByUser = false;
+
   populateTracks();
   syncSfxUi();
   updateUi();
+
+  window.prismBgmController = {
+    async playEntryBgm() {
+      const entryIdx = tracks.findIndex(t => t.id === "entry");
+      if (entryIdx >= 0 && currentIdx !== entryIdx && !isPlaying) {
+        currentIdx = entryIdx;
+      }
+      if (isPlaying && tracks[currentIdx]?.source === "local" && localAudio && !localAudio.paused) {
+        return true;
+      }
+      mutedByUser = false;
+      return await playCurrentTrack();
+    },
+    async toggle() {
+      if (isPlaying) {
+        mutedByUser = true;
+        togglePlay();
+        return false;
+      }
+      mutedByUser = false;
+      return await playCurrentTrack();
+    },
+    isPlaying() {
+      return isPlaying;
+    },
+    setMutedByUser(v) {
+      mutedByUser = !!v;
+    },
+    isMutedByUser() {
+      return mutedByUser;
+    },
+  };
+}
+
+function initStartScreen() {
+  const screen = document.getElementById("prism-start-screen");
+  const video = document.getElementById("start-bg-video");
+  const soundBtn = document.getElementById("start-sound-btn");
+  const soundLabel = document.getElementById("start-sound-label");
+  const enterBtn = document.getElementById("start-enter-btn");
+  const hint = document.getElementById("start-audio-hint");
+  const reopenBtn = document.getElementById("start-reopen-btn");
+
+  if (!screen) {
+    document.body.classList.remove("start-screen-open");
+    return;
+  }
+
+  if (isPhoneMode) {
+    screen.classList.add("hidden");
+    document.body.classList.remove("start-screen-open");
+    if (video) { try { video.pause(); } catch (_) {} }
+    return;
+  }
+
+  let isDismissed = false;
+  let enterTimer = null;
+
+  function syncStartAudioUi() {
+    const playing = !!(window.prismBgmController && window.prismBgmController.isPlaying());
+    const mutedByUser = !!(window.prismBgmController && window.prismBgmController.isMutedByUser());
+    if (soundBtn) soundBtn.classList.toggle("active", playing);
+    if (soundLabel) soundLabel.textContent = playing ? "BGM ON" : "BGM OFF";
+    if (hint) {
+      if (playing) {
+        hint.textContent = "♪ PRiSM BGM ON · Click anywhere or press Space / Enter to start";
+      } else if (mutedByUser) {
+        hint.textContent = "♪ PRiSM BGM muted · Click anywhere or press Space / Enter to start";
+      } else {
+        hint.textContent = "♪ Tap BGM or click anywhere to start with PRiSM BGM";
+      }
+    }
+  }
+
+  window.addEventListener("prism-bgm-state", syncStartAudioUi);
+
+  async function tryAutoplayBgm() {
+    if (window.prismBgmController) {
+      await window.prismBgmController.playEntryBgm();
+    }
+    syncStartAudioUi();
+  }
+
+  function enterApp() {
+    if (isDismissed) return;
+    isDismissed = true;
+    playUiSfx("entry");
+
+    if (window.prismBgmController && !window.prismBgmController.isMutedByUser() && !window.prismBgmController.isPlaying()) {
+      window.prismBgmController.playEntryBgm();
+    }
+
+    screen.classList.add("entering");
+    document.body.classList.remove("start-screen-open");
+    if (enterTimer) clearTimeout(enterTimer);
+    enterTimer = setTimeout(() => {
+      screen.classList.add("hidden");
+      screen.classList.remove("entering");
+      if (video) { try { video.pause(); } catch (_) {} }
+    }, 520);
+  }
+
+  function reopenStartScreen() {
+    playUiSfx("back");
+    if (enterTimer) { clearTimeout(enterTimer); enterTimer = null; }
+    isDismissed = false;
+    screen.classList.remove("hidden", "entering");
+    document.body.classList.add("start-screen-open");
+    if (video) { try { video.play().catch(() => {}); } catch (_) {} }
+    syncStartAudioUi();
+  }
+
+  if (soundBtn) {
+    soundBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (window.prismBgmController) {
+        await window.prismBgmController.toggle();
+      }
+      syncStartAudioUi();
+    });
+  }
+
+  if (enterBtn) {
+    enterBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      enterApp();
+    });
+  }
+
+  screen.addEventListener("click", enterApp);
+
+  document.addEventListener("keydown", (e) => {
+    if (!isDismissed && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      enterApp();
+    }
+  });
+
+  if (reopenBtn) {
+    reopenBtn.addEventListener("click", reopenStartScreen);
+  }
+
+  if (video) { try { video.play().catch(() => {}); } catch (_) {} }
+  syncStartAudioUi();
+  tryAutoplayBgm();
 }
 
 // ── Phone Wi-Fi Sync ─────────────────────────────────────────────────────────
@@ -3967,6 +4160,7 @@ async function initPhoneSync() {
 async function init() {
   setupTheme();
   initPrismAudio();
+  initStartScreen();
   setupEvents();
   if (isPhoneMode) switchTab("upload");
   await fetchChartData();
