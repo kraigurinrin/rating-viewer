@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=M+PLUS+Rounded+1c:wght@500;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261216b">
+  <link rel="stylesheet" href="style.css?v=20261216d">
   <style>
     body.start-screen-open { overflow: hidden; padding: 0; }
     body.start-screen-open header,
@@ -474,6 +474,9 @@
         <button id="b50-versions-clear" type="button" title="Uncheck all">Clear</button>
       </div>
       <button id="b50-export" type="button">Export Board as Image</button>
+      <button id="b50-import-covers-btn" type="button" class="b50-avatar-upload-btn" title="Select your AstroDX levels/ folder to auto-import bg.jpg/bg.png covers">Import Covers Folder</button>
+      <input type="file" id="b50-covers-folder-input" webkitdirectory directory multiple class="hidden">
+      <button id="b50-autofind-covers-btn" type="button" class="b50-avatar-upload-btn" title="Auto-search missing Best 50 fan-chart covers online via iTunes">Auto-Find Missing Covers</button>
       <span id="b50-exclude-info" class="hidden"></span>
     </section>
 
@@ -595,6 +598,43 @@
           </select>
         </div>
         <button id="manual-submit-btn" class="modal-submit-btn">Save Play Record</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Song Cover Art Picker Modal (Fan Charts & Custom Covers) -->
+  <div id="cover-picker-modal" class="hidden">
+    <div class="modal-overlay" id="cover-modal-overlay-btn"></div>
+    <div class="modal-content cover-modal-content">
+      <button id="cover-modal-close" aria-label="Close modal">&times;</button>
+      <div class="modal-header">
+        <h2>✦ Set Song Cover Art</h2>
+        <p id="cp-song-title">Song Name</p>
+      </div>
+      <div class="cover-modal-body">
+        <div class="cp-top-row">
+          <div class="cp-preview-box">
+            <img id="cp-preview-img" class="hidden" alt="Cover preview">
+            <div id="cp-preview-empty" class="cp-preview-empty">No Cover</div>
+          </div>
+          <div class="cp-controls-col">
+            <div class="cp-actions-row">
+              <label class="b50-avatar-upload-btn" for="cp-file-input">+ Choose Image File</label>
+              <input type="file" id="cp-file-input" accept="image/*" class="hidden">
+              <button type="button" id="cp-remove-btn" class="prism-pill-btn ghost hidden">Remove Custom Cover</button>
+            </div>
+            <div class="cp-url-row">
+              <input type="url" id="cp-url-input" placeholder="Paste image URL (https://...)">
+              <button type="button" id="cp-url-save" class="prism-pill-btn">Use URL</button>
+            </div>
+          </div>
+        </div>
+        <div class="cp-search-row">
+          <input type="text" id="cp-search-input" placeholder="Search song cover online (iTunes)...">
+          <button type="button" id="cp-search-btn" class="prism-pill-btn">Search Online</button>
+        </div>
+        <div id="cp-status" class="sp-status">Pick an image from your device, paste a URL, or search online below (saved in browser).</div>
+        <div id="cp-results-grid" class="cp-results-grid"></div>
       </div>
     </div>
   </div>
@@ -721,6 +761,6 @@
 
   <div id="sync-toast" class="hidden" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=20261216b"></script>
+  <script src="app.js?v=20261216d"></script>
 </body>
 </html>

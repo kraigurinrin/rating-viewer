@@ -2490,10 +2490,36 @@ tr.diff-remaster td:nth-child(7) { color: var(--diff-remaster); }
   border-radius: 4px;
   border: 1px solid rgba(255, 255, 255, 0.35);
   flex-shrink: 0;
+  position: relative;
+}
+
+.tp-card-art-clickable {
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.tp-card-art-clickable:hover {
+  transform: scale(1.06);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
 }
 
 .tp-card-art-empty {
   background: rgba(255, 255, 255, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tp-card-art-empty::after {
+  content: "+";
+  font-size: 16px;
+  font-weight: 900;
+  color: rgba(255, 255, 255, 0.72);
+  line-height: 1;
+}
+
+#b50-capture.exporting .tp-card-art-empty::after {
+  content: "";
 }
 
 .tp-card-info {
@@ -2731,6 +2757,7 @@ tr.diff-remaster td:nth-child(7) { color: var(--diff-remaster); }
 #export-modal,
 #manual-score-modal,
 #avatar-picker-modal,
+#cover-picker-modal,
 #song-preview-modal {
   position: fixed;
   inset: 0;
@@ -2933,6 +2960,146 @@ tr.diff-remaster td:nth-child(7) { color: var(--diff-remaster); }
   height: 100%;
   border: none;
   display: block;
+}
+
+/* Song Cover Picker Modal (Fan Charts & Custom Covers) */
+.cover-modal-content {
+  max-width: 720px !important;
+}
+
+.cover-modal-body {
+  padding: 1.15rem 1.35rem 1.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  background: var(--bg-primary);
+  overflow-y: auto;
+  flex: 1;
+}
+
+.cp-top-row {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.cp-preview-box {
+  width: 88px;
+  height: 88px;
+  border-radius: 12px;
+  border: 2.5px solid var(--border-white);
+  background: var(--bg-surface);
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-card);
+}
+
+#cp-preview-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.cp-preview-empty {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.cp-controls-col {
+  flex: 1;
+  min-width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.cp-actions-row,
+.cp-url-row,
+.cp-search-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.cp-url-row input,
+.cp-search-row input {
+  flex: 1;
+  min-width: 180px;
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border-white);
+  border-radius: 999px;
+  padding: 0.48rem 0.95rem;
+  color: var(--text-primary);
+  font-family: var(--font-family);
+  font-size: 0.82rem;
+  font-weight: 700;
+  outline: none;
+}
+
+.cp-results-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 0.65rem;
+  max-height: 290px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.cp-result-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.5rem;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-white);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  cursor: pointer;
+  font-family: var(--font-family);
+  transition: var(--transition);
+}
+
+.cp-result-tile:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-card);
+}
+
+.cp-result-tile img {
+  width: 92px;
+  height: 92px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.cp-result-title {
+  width: 100%;
+  font-size: 0.7rem;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+}
+
+.cp-result-artist {
+  width: 100%;
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
 }
 
 /* Official maimai Avatar Picker Modal */

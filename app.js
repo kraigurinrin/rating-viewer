@@ -215,6 +215,8 @@ let chartConstants = {};
 let songCategories = {};
 let songVersions = {};
 let songImages = {}; // normalizedTitle → imageName (for jacket images)
+let songImagesNorm = {}; // NFKC alphanumeric normalizedTitle → imageName
+let customCovers = {}; // normalizeMatchText(title) → dataUrl or URL (IndexedDB persisted)
 let firstRender = true;
 let allSongsList = [];
 let recentChecked = JSON.parse(localStorage.getItem("recentChecked") || "[]");
@@ -481,6 +483,10 @@ async function fetchChartData() {
       }
       if (song.imageName) {
         songImages[title] = song.imageName;
+        const normKey = normalizeMatchText(song.title || "");
+        if (normKey && !songImagesNorm[normKey]) {
+          songImagesNorm[normKey] = song.imageName;
+        }
       }
       for (const sheet of song.sheets || []) {
         const type = (sheet.type || "").toLowerCase();
@@ -559,10 +565,7 @@ function processScores(cache) {
       || songCategories[cleanTitleLower] || songCategories[rawTitleLower]
       || (aliasTitle && songCategories[aliasTitle])
       || "";
-    const imageName = localMeta.image
-      || songImages[cleanTitleLower] || songImages[rawTitleLower]
-      || (aliasTitle && songImages[aliasTitle])
-      || "";
+    const imageName = resolveSongImageName(cleanTitle, rawTitle, aliasTitle, localMeta);
 
     const dbSong = allSongsList.find(song => {
       const t = (song.title || "").toLowerCase();
@@ -628,6 +631,7 @@ function processScores(cache) {
 
       scores.push({
         name: cleanTitle,
+        rawName: rawTitle,
         chartType,
         version,
         genre,
@@ -1176,8 +1180,8 @@ function renderB50TopPlays(newScores, oldScores) {
     const lvText = s.levelFromServer ? s.level.toFixed(1) : s.level.toFixed(0);
     const artSrc = s.imageName ? jacketUrl(s.imageName) : "";
     const artHtml = artSrc
-      ? `<img class="tp-card-art" src="${artSrc}" onerror="this.style.visibility='hidden'">`
-      : `<div class="tp-card-art tp-card-art-empty"></div>`;
+      ? `<img class="tp-card-art tp-card-art-clickable" crossorigin="anonymous" data-cover-title="${escapeHtml(s.name)}" title="Click to change cover art" src="${artSrc}" onerror="this.style.visibility='hidden'">`
+      : `<div class="tp-card-art tp-card-art-empty tp-card-art-clickable" data-cover-title="${escapeHtml(s.name)}" title="Click to add fan-chart cover art"></div>`;
     const clearStr = CLEAR_LABELS[s.clearType] || "";
     const clearHtml = clearStr ? clearImg(clearStr, 15) : "";
     const dxHtml = s.dxStars > 0 ? dxStarImg(s.dxStars, 13) : "";
@@ -1255,9 +1259,500 @@ function getDxStars(dxScore, totalNotes) {
 
 function jacketUrl(imageName) {
   if (!imageName) return "";
-  // Local fallback (path already starts with "assets/")
-  if (imageName.startsWith("assets/")) return imageName;
+  if (
+    imageName.startsWith("data:") ||
+    imageName.startsWith("http://") ||
+    imageName.startsWith("https://") ||
+    imageName.startsWith("assets/")
+  ) {
+    return imageName;
+  }
   return `${JACKET_CDN}/${imageName}.jpg`;
+}
+
+// ── Custom & Fan-Chart Cover Art Store (IndexedDB + Folder Import + iTunes) ─
+
+const CoverDB = {
+  _open() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) { reject(new Error("IndexedDB unavailable")); return; }
+      const req = indexedDB.open("astrodx-custom-covers", 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains("covers")) db.createObjectStore("covers");
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  },
+  async getAll() {
+    try {
+      const db = await this._open();
+      return await new Promise((resolve) => {
+        const out = {};
+        const tx = db.transaction("covers", "readonly");
+        const store = tx.objectStore("covers");
+        const req = store.openCursor();
+        req.onsuccess = () => {
+          const cursor = req.result;
+          if (cursor) {
+            if (typeof cursor.value === "string") out[cursor.key] = cursor.value;
+            cursor.continue();
+          } else {
+            resolve(out);
+          }
+        };
+        req.onerror = () => resolve(out);
+      });
+    } catch (_) {
+      return {};
+    }
+  },
+  async set(key, dataUrl) {
+    try {
+      const db = await this._open();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction("covers", "readwrite");
+        tx.objectStore("covers").put(dataUrl, key);
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (_) {}
+  },
+  async remove(key) {
+    try {
+      const db = await this._open();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction("covers", "readwrite");
+        tx.objectStore("covers").delete(key);
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (_) {}
+  },
+  async clear() {
+    try {
+      const db = await this._open();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction("covers", "readwrite");
+        tx.objectStore("covers").clear();
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (_) {}
+  },
+};
+
+async function loadCustomCovers() {
+  customCovers = await CoverDB.getAll();
+}
+
+function resolveSongImageName(cleanTitle, rawTitle, aliasTitle, localMeta) {
+  const cleanKey = normalizeMatchText(cleanTitle);
+  const rawKey = normalizeMatchText(rawTitle || cleanTitle);
+  if (cleanKey && customCovers[cleanKey]) return customCovers[cleanKey];
+  if (rawKey && customCovers[rawKey]) return customCovers[rawKey];
+
+  if (localMeta && localMeta.image) return localMeta.image;
+
+  const cleanLower = normalizeTitle(cleanTitle || "").toLowerCase();
+  const rawLower = normalizeTitle(rawTitle || cleanTitle || "").toLowerCase();
+  const aliasNorm = aliasTitle ? normalizeMatchText(aliasTitle) : "";
+
+  return (
+    songImages[cleanLower] ||
+    songImages[rawLower] ||
+    (aliasTitle && songImages[aliasTitle]) ||
+    (cleanKey && songImagesNorm[cleanKey]) ||
+    (rawKey && songImagesNorm[rawKey]) ||
+    (aliasNorm && songImagesNorm[aliasNorm]) ||
+    ""
+  );
+}
+
+function refreshScoreCovers() {
+  for (const s of allScores) {
+    const raw = s.rawName || s.name || "";
+    const cleanLower = normalizeTitle(s.name || "").toLowerCase();
+    const rawLower = normalizeTitle(raw).toLowerCase();
+    const aliasTitle = songAliases[cleanLower];
+    const localMeta = localSongMeta[cleanLower] || localSongMeta[rawLower] || {};
+    s.imageName = resolveSongImageName(s.name, raw, aliasTitle, localMeta);
+  }
+  if (allScores.length > 0) {
+    renderB50();
+    renderTable();
+    if (activeTab === "stats") renderStats();
+  }
+}
+
+function resizeImageToCoverDataUrl(fileOrBlob, size = 200) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(fileOrBlob);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        const side = Math.min(img.width, img.height);
+        const sx = (img.width - side) / 2;
+        const sy = (img.height - side) / 2;
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        URL.revokeObjectURL(url);
+        resolve(canvas.toDataURL("image/jpeg", 0.86));
+      } catch (_) {
+        URL.revokeObjectURL(url);
+        resolve(null);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(fileOrBlob);
+    };
+    img.src = url;
+  });
+}
+
+async function searchItunesCovers(query, limit = 8) {
+  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=${limit}`;
+  const res = await fetch(url);
+  if (!res.ok) return [];
+  const data = await res.json();
+  return (data.results || [])
+    .filter(r => r.artworkUrl100)
+    .map(r => ({
+      title: r.trackName || r.collectionName || query,
+      artist: r.artistName || "",
+      artwork: r.artworkUrl100.replace("100x100bb", "300x300bb"),
+    }));
+}
+
+let activeCoverEditTitle = "";
+
+function openCoverPickerModal(title, currentImgSrc = "") {
+  const modal = document.getElementById("cover-picker-modal");
+  const titleEl = document.getElementById("cp-song-title");
+  const previewImg = document.getElementById("cp-preview-img");
+  const previewEmpty = document.getElementById("cp-preview-empty");
+  const urlInput = document.getElementById("cp-url-input");
+  const searchInput = document.getElementById("cp-search-input");
+  const removeBtn = document.getElementById("cp-remove-btn");
+  const statusEl = document.getElementById("cp-status");
+  const grid = document.getElementById("cp-results-grid");
+  if (!modal) return;
+
+  activeCoverEditTitle = title || "";
+  const normKey = normalizeMatchText(activeCoverEditTitle);
+  const hasCustom = !!(normKey && customCovers[normKey]);
+
+  if (titleEl) titleEl.textContent = activeCoverEditTitle;
+  if (urlInput) urlInput.value = "";
+  if (searchInput) searchInput.value = activeCoverEditTitle;
+  if (removeBtn) removeBtn.classList.toggle("hidden", !hasCustom);
+  if (grid) grid.innerHTML = "";
+  if (statusEl) statusEl.textContent = "Pick an image from your device, paste a URL, or search online below (saved in browser).";
+
+  const resolvedPreview = hasCustom ? customCovers[normKey] : (currentImgSrc ? jacketUrl(currentImgSrc) : "");
+  if (previewImg && previewEmpty) {
+    if (resolvedPreview) {
+      previewImg.src = resolvedPreview;
+      previewImg.classList.remove("hidden");
+      previewEmpty.classList.add("hidden");
+    } else {
+      previewImg.removeAttribute("src");
+      previewImg.classList.add("hidden");
+      previewEmpty.classList.remove("hidden");
+    }
+  }
+
+  modal.classList.remove("hidden");
+  playUiSfx("click");
+}
+
+function setupCoverPicker() {
+  const modal = document.getElementById("cover-picker-modal");
+  const closeBtn = document.getElementById("cover-modal-close");
+  const overlayBtn = document.getElementById("cover-modal-overlay-btn");
+  const fileInput = document.getElementById("cp-file-input");
+  const urlInput = document.getElementById("cp-url-input");
+  const urlSaveBtn = document.getElementById("cp-url-save");
+  const removeBtn = document.getElementById("cp-remove-btn");
+  const searchInput = document.getElementById("cp-search-input");
+  const searchBtn = document.getElementById("cp-search-btn");
+  const statusEl = document.getElementById("cp-status");
+  const grid = document.getElementById("cp-results-grid");
+  const b50TopPlays = document.getElementById("b50-top-plays");
+  const importBtn = document.getElementById("b50-import-covers-btn");
+  const folderInput = document.getElementById("b50-covers-folder-input");
+  const autofindBtn = document.getElementById("b50-autofind-covers-btn");
+
+  function closeModal() {
+    if (modal) modal.classList.add("hidden");
+    activeCoverEditTitle = "";
+  }
+
+  async function saveCoverForTitle(title, dataUrl) {
+    const key = normalizeMatchText(title);
+    if (!key || !dataUrl) return;
+    customCovers[key] = dataUrl;
+    await CoverDB.set(key, dataUrl);
+    refreshScoreCovers();
+    playUiSfx("confirm");
+    closeModal();
+    showSyncToast(`Saved cover art for "${title}"`);
+  }
+
+  if (b50TopPlays) {
+    b50TopPlays.addEventListener("click", (e) => {
+      const target = e.target.closest(".tp-card-art-clickable");
+      if (!target) return;
+      const title = target.getAttribute("data-cover-title") || "";
+      if (!title) return;
+      const imgSrc = target.tagName === "IMG" ? (target.getAttribute("src") || "") : "";
+      openCoverPickerModal(title, imgSrc);
+    });
+  }
+
+  if (closeBtn) closeBtn.addEventListener("click", closeModal);
+  if (overlayBtn) overlayBtn.addEventListener("click", closeModal);
+
+  if (fileInput) {
+    fileInput.addEventListener("change", async (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = "";
+      if (!f || !activeCoverEditTitle) return;
+      if (statusEl) statusEl.textContent = "Processing cover image...";
+      const dataUrl = await resizeImageToCoverDataUrl(f, 200);
+      if (!dataUrl) {
+        if (statusEl) statusEl.textContent = "Could not read that image file.";
+        return;
+      }
+      await saveCoverForTitle(activeCoverEditTitle, dataUrl);
+    });
+  }
+
+  if (urlSaveBtn && urlInput) {
+    urlSaveBtn.addEventListener("click", async () => {
+      const rawUrl = urlInput.value.trim();
+      if (!rawUrl || !activeCoverEditTitle) return;
+      if (statusEl) statusEl.textContent = "Fetching image from URL...";
+      const inlined = await resolveExportImageDataUrl(rawUrl);
+      await saveCoverForTitle(activeCoverEditTitle, inlined || rawUrl);
+    });
+  }
+
+  if (removeBtn) {
+    removeBtn.addEventListener("click", async () => {
+      const key = normalizeMatchText(activeCoverEditTitle);
+      if (!key) return;
+      delete customCovers[key];
+      await CoverDB.remove(key);
+      refreshScoreCovers();
+      playUiSfx("click");
+      closeModal();
+      showSyncToast(`Removed custom cover for "${activeCoverEditTitle}"`);
+    });
+  }
+
+  async function runOnlineCoverSearch() {
+    const q = (searchInput?.value || activeCoverEditTitle || "").trim();
+    if (!q || !grid) return;
+    playUiSfx("click");
+    if (statusEl) statusEl.textContent = `Searching iTunes for "${q}"...`;
+    grid.innerHTML = "";
+    try {
+      const items = await searchItunesCovers(q, 8);
+      if (items.length === 0) {
+        if (statusEl) statusEl.textContent = `No online cover results found for "${q}". Try shorter keywords or choose a file.`;
+        return;
+      }
+      if (statusEl) statusEl.textContent = `Found ${items.length} covers — click one to apply:`;
+      const frag = document.createDocumentFragment();
+      for (const item of items) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "cp-result-tile";
+        btn.innerHTML = `<img src="${item.artwork}" alt="${escapeHtml(item.title)}" loading="lazy"><span class="cp-result-title">${escapeHtml(item.title)}</span><span class="cp-result-artist">${escapeHtml(item.artist)}</span>`;
+        btn.addEventListener("click", async () => {
+          if (statusEl) statusEl.textContent = "Saving cover art...";
+          const dataUrl = await fetchUrlAsDataUrl(item.artwork, 10000, "default");
+          await saveCoverForTitle(activeCoverEditTitle, dataUrl || item.artwork);
+        });
+        frag.appendChild(btn);
+      }
+      grid.appendChild(frag);
+    } catch (_) {
+      if (statusEl) statusEl.textContent = "Online cover search failed (offline?). Use Choose Image File instead.";
+    }
+  }
+
+  if (searchBtn) searchBtn.addEventListener("click", runOnlineCoverSearch);
+  if (searchInput) {
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); runOnlineCoverSearch(); }
+    });
+  }
+
+  if (importBtn && folderInput) {
+    importBtn.addEventListener("click", () => {
+      playUiSfx("click");
+      folderInput.click();
+    });
+    folderInput.addEventListener("change", async (e) => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = "";
+      if (files.length > 0) await importCoversFromFolder(files);
+    });
+  }
+
+  if (autofindBtn) {
+    autofindBtn.addEventListener("click", autoFindMissingB50Covers);
+  }
+}
+
+async function importCoversFromFolder(files) {
+  const btn = document.getElementById("b50-import-covers-btn");
+  const prevLabel = btn ? btn.textContent : "Import Covers Folder";
+  if (btn) { btn.disabled = true; btn.textContent = "Scanning folder..."; }
+
+  try {
+    const folders = new Map();
+    for (const file of files) {
+      const rel = file.webkitRelativePath || file.name;
+      const parts = rel.split("/").filter(Boolean);
+      if (parts.length < 2) continue;
+      const dir = parts.slice(0, -1).join("/");
+      const folderName = parts[parts.length - 2];
+      const fname = parts[parts.length - 1].toLowerCase();
+      if (!folders.has(dir)) folders.set(dir, { folderName, maidata: null, image: null, imagePriority: 99 });
+      const rec = folders.get(dir);
+      if (fname === "maidata.txt") {
+        rec.maidata = file;
+      } else if (/\.(jpg|jpeg|png|webp)$/.test(fname)) {
+        const prio = fname.startsWith("bg.") ? 1 : (fname.startsWith("cover.") ? 2 : 3);
+        if (prio < rec.imagePriority) {
+          rec.image = file;
+          rec.imagePriority = prio;
+        }
+      }
+    }
+
+    const playedKeys = new Set();
+    for (const s of allScores) {
+      const k1 = normalizeMatchText(s.name);
+      const k2 = normalizeMatchText(s.rawName || "");
+      if (k1) playedKeys.add(k1);
+      if (k2) playedKeys.add(k2);
+    }
+
+    let imported = 0;
+    const entries = Array.from(folders.values()).filter(rec => rec.image);
+    for (const rec of entries) {
+      if (playedKeys.size === 0 && imported >= 200) break;
+
+      const candidateKeys = [];
+      const parsedDir = parseTitle(rec.folderName).cleanTitle;
+      candidateKeys.push(normalizeMatchText(rec.folderName), normalizeMatchText(parsedDir));
+
+      if (rec.maidata) {
+        try {
+          const headText = await rec.maidata.slice(0, 4096).text();
+          const m = headText.match(/^&title=(.+)$/m);
+          if (m && m[1]) {
+            const rawTitle = m[1].trim();
+            const clean = parseTitle(rawTitle).cleanTitle;
+            candidateKeys.unshift(normalizeMatchText(clean), normalizeMatchText(rawTitle));
+          }
+        } catch (_) {}
+      }
+
+      const uniqueKeys = Array.from(new Set(candidateKeys.filter(Boolean)));
+      const matched = playedKeys.size > 0
+        ? uniqueKeys.filter(k => playedKeys.has(k))
+        : uniqueKeys.slice(0, 1);
+
+      if (matched.length === 0) continue;
+
+      const dataUrl = await resizeImageToCoverDataUrl(rec.image, 200);
+      if (!dataUrl) continue;
+
+      for (const k of matched) {
+        customCovers[k] = dataUrl;
+        await CoverDB.set(k, dataUrl);
+      }
+      imported++;
+      if (btn) btn.textContent = `Importing covers (${imported})...`;
+    }
+
+    refreshScoreCovers();
+    playUiSfx("confirm");
+    showSyncToast(
+      imported > 0
+        ? `Imported ${imported} fan-chart covers into browser storage!`
+        : "No matching chart folders with bg.jpg/bg.png found."
+    );
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = prevLabel; }
+  }
+}
+
+async function autoFindMissingB50Covers() {
+  const btn = document.getElementById("b50-autofind-covers-btn");
+  if (!btn || allScores.length === 0) return;
+
+  const { newScores, oldScores } = computeBest50();
+  const seen = new Set();
+  const missing = [];
+  for (const s of [...newScores, ...oldScores]) {
+    if (s.imageName) continue;
+    const key = normalizeMatchText(s.name);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    missing.push({ title: s.name, key });
+  }
+
+  if (missing.length === 0) {
+    playUiSfx("click");
+    showSyncToast("All Best 50 charts already have cover art!");
+    return;
+  }
+
+  const prevLabel = btn.textContent;
+  btn.disabled = true;
+  let found = 0;
+
+  try {
+    const BATCH = 3;
+    for (let i = 0; i < missing.length; i += BATCH) {
+      const slice = missing.slice(i, i + BATCH);
+      btn.textContent = `Finding covers (${Math.min(i + BATCH, missing.length)}/${missing.length})...`;
+      await Promise.all(slice.map(async (item) => {
+        try {
+          const results = await searchItunesCovers(item.title, 3);
+          if (results.length === 0) return;
+          const exact = results.find(r => normalizeMatchText(r.title).includes(item.key) || item.key.includes(normalizeMatchText(r.title)));
+          const pick = exact || results[0];
+          const dataUrl = await fetchUrlAsDataUrl(pick.artwork, 10000, "default");
+          if (!dataUrl) return;
+          customCovers[item.key] = dataUrl;
+          await CoverDB.set(item.key, dataUrl);
+          found++;
+        } catch (_) {}
+      }));
+    }
+
+    refreshScoreCovers();
+    playUiSfx(found > 0 ? "confirm" : "click");
+    showSyncToast(`Found covers for ${found} / ${missing.length} missing Best 50 charts!`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevLabel;
+  }
 }
 
 function jacketImg(imageName, size) {
@@ -1476,7 +1971,7 @@ function preloadExportImages(scores) {
   for (const src of Object.values(DXSTAR_IMAGES)) assetToDataUrl(src);
 }
 
-function showExportModal(canvas) {
+function showExportModal(nodeOrCanvas, downloadUrl = null, revokeOnClose = false) {
   const modal = document.getElementById("export-modal");
   const modalBody = document.getElementById("modal-body");
   const closeBtn = document.getElementById("modal-close");
@@ -1485,12 +1980,30 @@ function showExportModal(canvas) {
   if (!modal || !modalBody) return;
 
   modalBody.innerHTML = "";
-  modalBody.appendChild(canvas);
+  const wrap = document.createElement("div");
+  wrap.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:0.85rem;width:100%;";
+  if (nodeOrCanvas.tagName === "IMG") {
+    nodeOrCanvas.style.cssText = "max-width:100%;height:auto;border-radius:14px;border:3px solid #ffffff;box-shadow:var(--shadow-arcade);display:block;";
+  }
+  wrap.appendChild(nodeOrCanvas);
+  if (downloadUrl) {
+    const dlLink = document.createElement("a");
+    dlLink.href = downloadUrl;
+    dlLink.download = "best50.png";
+    dlLink.className = "prism-pill-btn";
+    dlLink.style.textDecoration = "none";
+    dlLink.textContent = "Download best50.png";
+    wrap.appendChild(dlLink);
+  }
+  modalBody.appendChild(wrap);
   modal.classList.remove("hidden");
 
   function closeModal() {
     modal.classList.add("hidden");
     modalBody.innerHTML = "";
+    if (revokeOnClose && downloadUrl && downloadUrl.startsWith("blob:")) {
+      URL.revokeObjectURL(downloadUrl);
+    }
     closeBtn.removeEventListener("click", closeModal);
     overlayBtn.removeEventListener("click", closeModal);
   }
@@ -1511,12 +2024,18 @@ function loadHtml2Canvas() {
 }
 
 const _exportImgCache = new Map();
+const IMG_PROXY_ALT = "https://wsrv.nl/?url=";
 
-async function fetchUrlAsDataUrl(url, timeoutMs = 6000) {
+async function fetchUrlAsDataUrl(url, timeoutMs = 10000, cacheMode = "default") {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { signal: ctrl.signal });
+    let mode = "cors";
+    try {
+      const parsed = new URL(url, window.location.href);
+      if (parsed.origin === window.location.origin) mode = "same-origin";
+    } catch (_) {}
+    const res = await fetch(url, { signal: ctrl.signal, mode, cache: cacheMode });
     if (!res.ok) return null;
     const blob = await res.blob();
     return await new Promise((resolve) => {
@@ -1538,37 +2057,52 @@ function resolveExportImageDataUrl(src) {
   if (_exportImgCache.has(src)) return _exportImgCache.get(src);
 
   const p = (async () => {
-    // Local same-origin assets (logos, avatars, plates, rank/clear/star icons)
+    // 1. Local relative assets (logos, backgrounds, avatars, plates, rank/clear/star icons)
     if (!src.startsWith("http://") && !src.startsWith("https://")) {
+      try {
+        const absUrl = new URL(src, window.location.href).href;
+        if (absUrl.startsWith("http://") || absUrl.startsWith("https://")) {
+          const fetched = await fetchUrlAsDataUrl(absUrl, 10000, "default");
+          if (fetched) return fetched;
+        }
+      } catch (_) {}
       const dataUrl = await assetToDataUrl(src);
       return dataUrl && dataUrl.startsWith("data:") ? dataUrl : null;
     }
 
-    // Same-origin HTTP assets (e.g. resolved relative URLs on localhost)
+    // 2. Same-origin HTTP assets
     try {
       const u = new URL(src, window.location.href);
       if (u.origin === window.location.origin) {
-        return await fetchUrlAsDataUrl(u.href);
+        return await fetchUrlAsDataUrl(u.href, 10000, "default");
       }
     } catch (_) {}
 
-    // Remote shama.dxrating.net jackets -> same-origin proxy first, then weserv fallback
+    // 3. Remote shama.dxrating.net jackets:
+    //    local proxy (when running sync_server.py) -> direct CORS fetch -> wsrv.nl -> images.weserv.nl
     if (src.startsWith(JACKET_CDN + "/")) {
       const filename = src.slice(JACKET_CDN.length + 1);
       if (syncServerOnline) {
-        const proxied = await fetchUrlAsDataUrl(`/api/proxy/jacket/${encodeURIComponent(filename)}`);
+        const proxied = await fetchUrlAsDataUrl(`/api/proxy/jacket/${encodeURIComponent(filename)}`, 10000, "default");
         if (proxied) return proxied;
       }
-      const weserv = await fetchUrlAsDataUrl(`${IMG_PROXY}${encodeURIComponent(src)}&output=jpg`);
-      if (weserv) return weserv;
-      return null;
+      const direct = await fetchUrlAsDataUrl(src, 10000, "no-cache");
+      if (direct) return direct;
+      const wsrv = await fetchUrlAsDataUrl(`${IMG_PROXY_ALT}${encodeURIComponent(src)}&output=jpg`, 10000, "default");
+      if (wsrv) return wsrv;
+      return await fetchUrlAsDataUrl(`${IMG_PROXY}${encodeURIComponent(src)}&output=jpg`, 10000, "default");
     }
 
-    // Other remote images (e.g. LXNS remote avatar) -> direct CORS fetch, then weserv fallback
-    const direct = await fetchUrlAsDataUrl(src);
+    // 4. Other remote images (e.g. LXNS remote avatar) -> direct CORS -> wsrv -> weserv
+    const direct = await fetchUrlAsDataUrl(src, 10000, "no-cache");
     if (direct) return direct;
-    return await fetchUrlAsDataUrl(`${IMG_PROXY}${encodeURIComponent(src)}&output=png`);
-  })();
+    const wsrv = await fetchUrlAsDataUrl(`${IMG_PROXY_ALT}${encodeURIComponent(src)}&output=png`, 10000, "default");
+    if (wsrv) return wsrv;
+    return await fetchUrlAsDataUrl(`${IMG_PROXY}${encodeURIComponent(src)}&output=png`, 10000, "default");
+  })().then((result) => {
+    if (!result) _exportImgCache.delete(src);
+    return result;
+  });
 
   _exportImgCache.set(src, p);
   return p;
@@ -1592,26 +2126,46 @@ async function exportB50Image() {
     btn.textContent = "Preparing images...";
     el.classList.add("exporting");
 
-    // Collect every <img> src inside #b50-capture and resolve to clean data URLs
-    const imgs = Array.from(el.querySelectorAll("img"));
-    const uniqueSrcs = Array.from(new Set(
-      imgs.map(img => img.getAttribute("src") || "").filter(Boolean)
-    ));
-    const resolvedMap = new Map();
-    await Promise.all(uniqueSrcs.map(async (rawSrc) => {
-      const dataUrl = await resolveExportImageDataUrl(rawSrc);
-      resolvedMap.set(rawSrc, dataUrl);
-    }));
-
-    btn.textContent = "Rendering...";
     const activeTplId = el.dataset.template || "prism-plus";
     const activeTpl = B50_TEMPLATES.find(t => t.id === activeTplId);
     const bg = activeTpl ? activeTpl.fallbackBg : "#6b58a8";
+
+    // Collect every <img> src + board CSS background image and resolve in batches of 8
+    const imgs = Array.from(el.querySelectorAll("img"));
+    const uniqueSrcs = Array.from(new Set([
+      ...imgs.map(img => img.getAttribute("src") || "").filter(Boolean),
+      ...(activeTpl && activeTpl.bg ? [activeTpl.bg] : []),
+    ]));
+    const resolvedMap = new Map();
+    const BATCH_SIZE = 8;
+    let doneCount = 0;
+    for (let i = 0; i < uniqueSrcs.length; i += BATCH_SIZE) {
+      const batch = uniqueSrcs.slice(i, i + BATCH_SIZE);
+      await Promise.all(batch.map(async (rawSrc) => {
+        const dataUrl = await resolveExportImageDataUrl(rawSrc);
+        resolvedMap.set(rawSrc, dataUrl);
+        doneCount++;
+        btn.textContent = `Preparing images (${doneCount}/${uniqueSrcs.length})...`;
+      }));
+    }
+
+    const bgDataUrl = activeTpl && activeTpl.bg ? resolvedMap.get(activeTpl.bg) : null;
+
+    btn.textContent = "Rendering...";
 
     function freezeClone(clonedDoc, hideUnresolvedExternal) {
       const clonedCapture = clonedDoc.getElementById("b50-capture");
       if (!clonedCapture) return;
       clonedCapture.classList.add("exporting");
+      clonedCapture.style.margin = "0";
+      if (clonedCapture.parentElement) {
+        clonedCapture.parentElement.style.overflow = "visible";
+        clonedCapture.parentElement.style.width = "auto";
+        clonedCapture.parentElement.style.maxWidth = "none";
+      }
+      if (bgDataUrl) {
+        clonedCapture.style.setProperty("--b50-bg-image", `url("${bgDataUrl}")`);
+      }
       clonedCapture.querySelectorAll(".tp-card").forEach(card => {
         card.style.animation = "none";
         card.style.animationDelay = "0s";
@@ -1623,7 +2177,9 @@ async function exportB50Image() {
         if (!rawSrc) return;
         const dataUrl = resolvedMap.get(rawSrc);
         if (dataUrl) {
+          img.removeAttribute("crossorigin");
           img.setAttribute("src", dataUrl);
+          img.style.visibility = "visible";
         } else if (hideUnresolvedExternal && (rawSrc.startsWith("http://") || rawSrc.startsWith("https://"))) {
           img.style.visibility = "hidden";
           img.removeAttribute("src");
@@ -1631,33 +2187,60 @@ async function exportB50Image() {
       });
     }
 
-    let canvas = await html2canvas(el, {
+    const renderWidth = el.scrollWidth || el.offsetWidth || 1460;
+    const renderHeight = el.scrollHeight || el.offsetHeight || 820;
+    const h2cOpts = {
       backgroundColor: bg,
       scale: 2,
+      width: renderWidth,
+      height: renderHeight,
+      windowWidth: Math.max(document.documentElement.clientWidth, renderWidth + 40),
+      windowHeight: Math.max(document.documentElement.clientHeight, renderHeight + 40),
+      scrollX: 0,
+      scrollY: 0,
       useCORS: true,
       allowTaint: false,
       logging: false,
+    };
+
+    let canvas = await html2canvas(el, {
+      ...h2cOpts,
       onclone: (clonedDoc) => freezeClone(clonedDoc, true),
     });
 
+    const isMobile = /(iPhone|iPad|iPod|Android)/i.test(navigator.userAgent);
     try {
-      const dataUri = canvas.toDataURL("image/png");
-      const a = document.createElement("a");
-      a.download = "best50.png";
-      a.href = dataUri;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      playUiSfx("confirm");
-      showSyncToast("Exported best50.png!");
+      const blob = await new Promise((resolve) => {
+        if (canvas.toBlob) canvas.toBlob(resolve, "image/png");
+        else resolve(null);
+      });
+      const exportUrl = blob ? URL.createObjectURL(blob) : canvas.toDataURL("image/png");
+      const revokeOnClose = !!blob;
+
+      if (isMobile) {
+        const previewImg = document.createElement("img");
+        previewImg.src = exportUrl;
+        previewImg.alt = "Best 50 Board";
+        showExportModal(previewImg, exportUrl, revokeOnClose);
+        playUiSfx("confirm");
+        showSyncToast("Board ready — tap Download or hold image to save!");
+      } else {
+        const a = document.createElement("a");
+        a.download = "best50.png";
+        a.href = exportUrl;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        if (revokeOnClose) setTimeout(() => URL.revokeObjectURL(exportUrl), 10000);
+        playUiSfx("confirm");
+        showSyncToast("Exported best50.png!");
+      }
     } catch (downloadErr) {
-      console.warn("Direct download blocked (canvas is tainted). Falling back to modal.", downloadErr);
+      console.warn("Direct export blocked (canvas is tainted). Falling back to modal.", downloadErr);
       canvas = await html2canvas(el, {
-        backgroundColor: bg,
-        scale: 2,
+        ...h2cOpts,
         useCORS: false,
         allowTaint: true,
-        logging: false,
         onclone: (clonedDoc) => freezeClone(clonedDoc, false),
       });
       showExportModal(canvas);
@@ -2464,6 +3047,7 @@ function setupEvents() {
   setupB50Template();
   setupB50Profile();
   setupAvatarPicker();
+  setupCoverPicker();
   setupChartPreview();
   setupSongPreviewModal();
   // File upload
@@ -4165,7 +4749,7 @@ async function init() {
   initStartScreen();
   setupEvents();
   if (isPhoneMode) switchTab("upload");
-  await fetchChartData();
+  await Promise.all([fetchChartData(), loadCustomCovers()]);
   await initPhoneSync();
 }
 
