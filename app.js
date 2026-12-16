@@ -3876,6 +3876,7 @@ function initStartScreen() {
 
     screen.classList.add("entering");
     document.body.classList.remove("start-screen-open");
+    window.scrollTo(0, 0);
     if (enterTimer) clearTimeout(enterTimer);
     enterTimer = setTimeout(() => {
       screen.classList.add("hidden");
@@ -3888,6 +3889,7 @@ function initStartScreen() {
     playUiSfx("back");
     if (enterTimer) { clearTimeout(enterTimer); enterTimer = null; }
     isDismissed = false;
+    window.scrollTo(0, 0);
     screen.classList.remove("hidden", "entering");
     document.body.classList.add("start-screen-open");
     if (video) { try { video.play().catch(() => {}); } catch (_) {} }

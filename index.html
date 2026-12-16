@@ -8,14 +8,23 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=M+PLUS+Rounded+1c:wght@500;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261216b">
+  <style>
+    body.start-screen-open { overflow: hidden; padding: 0; }
+    body.start-screen-open header,
+    body.start-screen-open #tab-bar,
+    body.start-screen-open [id^="tab-"] { display: none !important; }
+    body.start-screen-open #prism-bgm-dock { opacity: 0; visibility: hidden; pointer-events: none; }
+    #prism-start-screen { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; z-index: 20000; overflow: hidden; }
+    #start-bg-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+  </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
 <body class="start-screen-open">
   <!-- Fullscreen maimai DX PRiSM Title / Start Screen -->
   <div id="prism-start-screen" role="dialog" aria-modal="true" aria-label="maimai DX PRiSM Start Screen">
-    <video id="start-bg-video" class="start-bg-video" autoplay muted loop playsinline preload="auto" poster="assets/start/prism_title_poster.webp">
+    <video id="start-bg-video" class="start-bg-video" autoplay muted loop playsinline webkit-playsinline disablepictureinpicture preload="auto" poster="assets/start/prism_title_poster.webp">
       <source src="assets/start/prism_title_loop.mp4" type="video/mp4">
     </video>
     <div class="start-circle-aura" aria-hidden="true"></div>
@@ -23,10 +32,6 @@
       <button id="start-sound-btn" class="start-icon-btn" type="button" title="Toggle PRiSM BGM" aria-label="Toggle PRiSM BGM">
         <span class="start-sound-glyph">♪</span>
         <span id="start-sound-label">BGM</span>
-      </button>
-      <button id="start-enter-btn" class="start-icon-btn primary" type="button" title="Enter Rating Viewer" aria-label="Enter Rating Viewer">
-        <span>▶</span>
-        <span>START</span>
       </button>
     </div>
     <div id="start-audio-hint" class="start-audio-hint">♪ PRiSM BGM · Click anywhere or press Space / Enter to start</div>
@@ -716,6 +721,6 @@
 
   <div id="sync-toast" class="hidden" role="status" aria-live="polite"></div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=20261216b"></script>
 </body>
 </html>
