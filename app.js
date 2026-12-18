@@ -539,13 +539,176 @@ async function fetchChartData() {
   initLookupTab();
 }
 
-// ── Cache parsing ────────────────────────────────────────────────────────────
+// ── Cache parsing (supports raw-deflate, zlib/gzip, plain JSON, and legacy ReflektoneEncrypt) ──
+
+const REFLEKTONE_AES_KEY = "94625184621352165487465213218452";
+
+const _AES_DEC_CTX = (() => {
+  const SBOX = new Uint8Array(256);
+  const INV_SBOX = new Uint8Array(256);
+  const TD0 = new Uint32Array(256);
+  const TD1 = new Uint32Array(256);
+  const TD2 = new Uint32Array(256);
+  const TD3 = new Uint32Array(256);
+
+  function mul(a, b) {
+    let p = 0;
+    for (let i = 0; i < 8; i++) {
+      if (b & 1) p ^= a;
+      const hi = a & 0x80;
+      a = (a << 1) & 0xff;
+      if (hi) a ^= 0x1b;
+      b >>>= 1;
+    }
+    return p;
+  }
+
+  let p = 1, q = 1;
+  SBOX[0] = 0x63;
+  INV_SBOX[0x63] = 0;
+  for (let i = 0; i < 255; i++) {
+    p = p ^ (p << 1) ^ (p & 0x80 ? 0x1b : 0);
+    p &= 0xff;
+    q ^= q << 1; q ^= q << 2; q ^= q << 4; q ^= (q & 0x80 ? 0x09 : 0);
+    q &= 0xff;
+    const xformed = q ^ ((q << 1) | (q >>> 7)) ^ ((q << 2) | (q >>> 6)) ^ ((q << 3) | (q >>> 5)) ^ ((q << 4) | (q >>> 4)) ^ 0x63;
+    const s = xformed & 0xff;
+    SBOX[p] = s;
+    INV_SBOX[s] = p;
+  }
+
+  for (let a = 0; a < 256; a++) {
+    const s = INV_SBOX[a];
+    const d0 = ((mul(0x0e, s) << 24) | (mul(0x09, s) << 16) | (mul(0x0d, s) << 8) | mul(0x0b, s)) >>> 0;
+    TD0[a] = d0;
+    TD1[a] = ((d0 >>> 8) | (d0 << 24)) >>> 0;
+    TD2[a] = ((d0 >>> 16) | (d0 << 16)) >>> 0;
+    TD3[a] = ((d0 >>> 24) | (d0 << 8)) >>> 0;
+  }
+
+  const keyBytes = new TextEncoder().encode(REFLEKTONE_AES_KEY);
+  const ek = new Uint32Array(60);
+  for (let i = 0; i < 8; i++) {
+    ek[i] = ((keyBytes[4 * i] << 24) | (keyBytes[4 * i + 1] << 16) | (keyBytes[4 * i + 2] << 8) | keyBytes[4 * i + 3]) >>> 0;
+  }
+  let rcon = 1;
+  for (let i = 8; i < 60; i++) {
+    let temp = ek[i - 1];
+    if (i % 8 === 0) {
+      temp = ((SBOX[(temp >>> 16) & 0xff] << 24) | (SBOX[(temp >>> 8) & 0xff] << 16) | (SBOX[temp & 0xff] << 8) | SBOX[(temp >>> 24) & 0xff]) >>> 0;
+      temp = (temp ^ ((rcon << 24) >>> 0)) >>> 0;
+      rcon = ((rcon << 1) ^ (rcon & 0x80 ? 0x1b : 0)) & 0xff;
+    } else if (i % 8 === 4) {
+      temp = ((SBOX[(temp >>> 24) & 0xff] << 24) | (SBOX[(temp >>> 16) & 0xff] << 16) | (SBOX[(temp >>> 8) & 0xff] << 8) | SBOX[temp & 0xff]) >>> 0;
+    }
+    ek[i] = (ek[i - 8] ^ temp) >>> 0;
+  }
+
+  const rk = new Uint32Array(60);
+  for (let r = 0; r <= 14; r++) {
+    const src = (14 - r) * 4;
+    const dst = r * 4;
+    for (let j = 0; j < 4; j++) {
+      let w = ek[src + j];
+      if (r > 0 && r < 14) {
+        w = (TD0[SBOX[(w >>> 24) & 0xff]] ^ TD1[SBOX[(w >>> 16) & 0xff]] ^ TD2[SBOX[(w >>> 8) & 0xff]] ^ TD3[SBOX[w & 0xff]]) >>> 0;
+      }
+      rk[dst + j] = w;
+    }
+  }
+
+  return { INV_SBOX, TD0, TD1, TD2, TD3, rk };
+})();
+
+function decryptReflektoneCache(base64Text) {
+  const cleanB64 = base64Text.replace(/\s+/g, "");
+  if (!cleanB64 || cleanB64.length % 4 !== 0 || /[^A-Za-z0-9+/=]/.test(cleanB64)) {
+    throw new Error("Not a valid Base64 cache payload");
+  }
+  const binStr = atob(cleanB64);
+  const len = binStr.length;
+  if (len === 0 || len % 16 !== 0) {
+    throw new Error("Encrypted cache length is not a multiple of 16 bytes");
+  }
+  const cipher = new Uint8Array(len);
+  for (let i = 0; i < len; i++) cipher[i] = binStr.charCodeAt(i);
+
+  const out = new Uint8Array(len);
+  const { INV_SBOX, TD0, TD1, TD2, TD3, rk } = _AES_DEC_CTX;
+
+  for (let off = 0; off < len; off += 16) {
+    let s0 = (((cipher[off] << 24) | (cipher[off + 1] << 16) | (cipher[off + 2] << 8) | cipher[off + 3]) ^ rk[0]) >>> 0;
+    let s1 = (((cipher[off + 4] << 24) | (cipher[off + 5] << 16) | (cipher[off + 6] << 8) | cipher[off + 7]) ^ rk[1]) >>> 0;
+    let s2 = (((cipher[off + 8] << 24) | (cipher[off + 9] << 16) | (cipher[off + 10] << 8) | cipher[off + 11]) ^ rk[2]) >>> 0;
+    let s3 = (((cipher[off + 12] << 24) | (cipher[off + 13] << 16) | (cipher[off + 14] << 8) | cipher[off + 15]) ^ rk[3]) >>> 0;
+
+    for (let r = 1; r < 14; r++) {
+      const base = r * 4;
+      const t0 = (TD0[(s0 >>> 24) & 0xff] ^ TD1[(s3 >>> 16) & 0xff] ^ TD2[(s2 >>> 8) & 0xff] ^ TD3[s1 & 0xff] ^ rk[base]) >>> 0;
+      const t1 = (TD0[(s1 >>> 24) & 0xff] ^ TD1[(s0 >>> 16) & 0xff] ^ TD2[(s3 >>> 8) & 0xff] ^ TD3[s2 & 0xff] ^ rk[base + 1]) >>> 0;
+      const t2 = (TD0[(s2 >>> 24) & 0xff] ^ TD1[(s1 >>> 16) & 0xff] ^ TD2[(s0 >>> 8) & 0xff] ^ TD3[s3 & 0xff] ^ rk[base + 2]) >>> 0;
+      const t3 = (TD0[(s3 >>> 24) & 0xff] ^ TD1[(s2 >>> 16) & 0xff] ^ TD2[(s1 >>> 8) & 0xff] ^ TD3[s0 & 0xff] ^ rk[base + 3]) >>> 0;
+      s0 = t0; s1 = t1; s2 = t2; s3 = t3;
+    }
+
+    const r0 = (((INV_SBOX[(s0 >>> 24) & 0xff] << 24) | (INV_SBOX[(s3 >>> 16) & 0xff] << 16) | (INV_SBOX[(s2 >>> 8) & 0xff] << 8) | INV_SBOX[s1 & 0xff]) ^ rk[56]) >>> 0;
+    const r1 = (((INV_SBOX[(s1 >>> 24) & 0xff] << 24) | (INV_SBOX[(s0 >>> 16) & 0xff] << 16) | (INV_SBOX[(s3 >>> 8) & 0xff] << 8) | INV_SBOX[s2 & 0xff]) ^ rk[57]) >>> 0;
+    const r2 = (((INV_SBOX[(s2 >>> 24) & 0xff] << 24) | (INV_SBOX[(s1 >>> 16) & 0xff] << 16) | (INV_SBOX[(s0 >>> 8) & 0xff] << 8) | INV_SBOX[s3 & 0xff]) ^ rk[58]) >>> 0;
+    const r3 = (((INV_SBOX[(s3 >>> 24) & 0xff] << 24) | (INV_SBOX[(s2 >>> 16) & 0xff] << 16) | (INV_SBOX[(s1 >>> 8) & 0xff] << 8) | INV_SBOX[s0 & 0xff]) ^ rk[59]) >>> 0;
+
+    out[off] = (r0 >>> 24) & 0xff; out[off + 1] = (r0 >>> 16) & 0xff; out[off + 2] = (r0 >>> 8) & 0xff; out[off + 3] = r0 & 0xff;
+    out[off + 4] = (r1 >>> 24) & 0xff; out[off + 5] = (r1 >>> 16) & 0xff; out[off + 6] = (r1 >>> 8) & 0xff; out[off + 7] = r1 & 0xff;
+    out[off + 8] = (r2 >>> 24) & 0xff; out[off + 9] = (r2 >>> 16) & 0xff; out[off + 10] = (r2 >>> 8) & 0xff; out[off + 11] = r2 & 0xff;
+    out[off + 12] = (r3 >>> 24) & 0xff; out[off + 13] = (r3 >>> 16) & 0xff; out[off + 14] = (r3 >>> 8) & 0xff; out[off + 15] = r3 & 0xff;
+  }
+
+  const pad = out[len - 1];
+  if (pad < 1 || pad > 16) {
+    throw new Error("Invalid PKCS7 padding after AES decryption");
+  }
+  for (let i = len - pad; i < len; i++) {
+    if (out[i] !== pad) throw new Error("Corrupted PKCS7 padding in encrypted cache");
+  }
+
+  const plainText = new TextDecoder().decode(out.subarray(0, len - pad));
+  return JSON.parse(plainText);
+}
 
 function parseCache(arrayBuffer) {
-  const compressed = new Uint8Array(arrayBuffer);
-  const raw = pako.inflateRaw(compressed);
-  const text = new TextDecoder().decode(raw);
-  return JSON.parse(text);
+  const bytes = new Uint8Array(arrayBuffer);
+  const decoder = new TextDecoder();
+
+  // 1. Modern AstroDX 2.0+ raw-deflate JSON
+  try {
+    const raw = pako.inflateRaw(bytes);
+    const parsed = JSON.parse(decoder.decode(raw));
+    if (parsed && typeof parsed.level_metadata === "object") return parsed;
+  } catch (_) {}
+
+  // 2. Standard zlib / gzip JSON
+  try {
+    const raw = pako.inflate(bytes);
+    const parsed = JSON.parse(decoder.decode(raw));
+    if (parsed && typeof parsed.level_metadata === "object") return parsed;
+  } catch (_) {}
+
+  const asText = decoder.decode(bytes).trim();
+
+  // 3. Plain JSON cache
+  if (asText.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(asText);
+      if (parsed && typeof parsed.level_metadata === "object") return parsed;
+    } catch (_) {}
+  }
+
+  // 4. Legacy AstroDX ReflektoneEncrypt (Base64 + AES-256-ECB + PKCS7 JSON)
+  try {
+    const parsed = decryptReflektoneCache(asText);
+    if (parsed && typeof parsed.level_metadata === "object") return parsed;
+  } catch (_) {}
+
+  throw new Error("Unrecognized AstroDX cache format (expected raw-deflate JSON or legacy Base64 AES cache).");
 }
 
 // ── Score processing ─────────────────────────────────────────────────────────

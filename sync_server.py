@@ -4,6 +4,7 @@ sync_server.py — Zero-dependency LAN sync + static HTTP server for AstroDX Rat
 """
 
 import argparse
+import base64
 import hashlib
 import html as html_lib
 import json
@@ -73,16 +74,160 @@ def read_meta():
         return None
 
 
-def validate_and_count_cache(raw_bytes: bytes) -> int:
-    """Validate AstroDX raw-deflate JSON cache and return played chart count."""
-    try:
-        decompressed = zlib.decompress(raw_bytes, -15)
-        parsed = json.loads(decompressed.decode("utf-8"))
-    except (zlib.error, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError(f"Invalid AstroDX cache payload: {exc}") from exc
+REFLEKTONE_AES_KEY = b"94625184621352165487465213218452"
 
-    if not isinstance(parsed, dict) or not isinstance(parsed.get("level_metadata"), dict):
-        raise ValueError("Missing valid 'level_metadata' object in cache JSON.")
+
+def _init_aes256_dec_tables():
+    def mul(a, b):
+        res = 0
+        for _ in range(8):
+            if b & 1:
+                res ^= a
+            hi = a & 0x80
+            a = (a << 1) & 0xFF
+            if hi:
+                a ^= 0x1B
+            b >>= 1
+        return res
+
+    sbox = [0] * 256
+    inv_sbox = [0] * 256
+    p, q = 1, 1
+    sbox[0] = 0x63
+    inv_sbox[0x63] = 0
+    for _ in range(255):
+        p = (p ^ (p << 1) ^ (0x1B if p & 0x80 else 0)) & 0xFF
+        q ^= q << 1
+        q ^= q << 2
+        q ^= q << 4
+        q ^= 0x09 if q & 0x80 else 0
+        q &= 0xFF
+        s = (q ^ ((q << 1) | (q >> 7)) ^ ((q << 2) | (q >> 6)) ^ ((q << 3) | (q >> 5)) ^ ((q << 4) | (q >> 4)) ^ 0x63) & 0xFF
+        sbox[p] = s
+        inv_sbox[s] = p
+
+    td0 = [0] * 256
+    td1 = [0] * 256
+    td2 = [0] * 256
+    td3 = [0] * 256
+    for a in range(256):
+        s = inv_sbox[a]
+        d0 = (mul(0x0E, s) << 24) | (mul(0x09, s) << 16) | (mul(0x0D, s) << 8) | mul(0x0B, s)
+        td0[a] = d0
+        td1[a] = ((d0 >> 8) | (d0 << 24)) & 0xFFFFFFFF
+        td2[a] = ((d0 >> 16) | (d0 << 16)) & 0xFFFFFFFF
+        td3[a] = ((d0 >> 24) | (d0 << 8)) & 0xFFFFFFFF
+
+    ek = [int.from_bytes(REFLEKTONE_AES_KEY[4 * i : 4 * i + 4], "big") for i in range(8)]
+    rcon = 1
+    for i in range(8, 60):
+        temp = ek[i - 1]
+        if i % 8 == 0:
+            temp = (
+                (sbox[(temp >> 16) & 0xFF] << 24)
+                | (sbox[(temp >> 8) & 0xFF] << 16)
+                | (sbox[temp & 0xFF] << 8)
+                | sbox[(temp >> 24) & 0xFF]
+            ) ^ (rcon << 24)
+            rcon = ((rcon << 1) ^ (0x1B if rcon & 0x80 else 0)) & 0xFF
+        elif i % 8 == 4:
+            temp = (
+                (sbox[(temp >> 24) & 0xFF] << 24)
+                | (sbox[(temp >> 16) & 0xFF] << 16)
+                | (sbox[(temp >> 8) & 0xFF] << 8)
+                | sbox[temp & 0xFF]
+            )
+        ek.append(ek[i - 8] ^ temp)
+
+    rk = []
+    for r in range(15):
+        src = (14 - r) * 4
+        for j in range(4):
+            w = ek[src + j]
+            if 0 < r < 14:
+                w = td0[sbox[(w >> 24) & 0xFF]] ^ td1[sbox[(w >> 16) & 0xFF]] ^ td2[sbox[(w >> 8) & 0xFF]] ^ td3[sbox[w & 0xFF]]
+            rk.append(w)
+
+    return inv_sbox, td0, td1, td2, td3, rk
+
+
+_AES_INV_SBOX, _AES_TD0, _AES_TD1, _AES_TD2, _AES_TD3, _AES_RK = _init_aes256_dec_tables()
+
+
+def _decrypt_reflektone_cache(raw_bytes: bytes) -> dict:
+    clean_b64 = re.sub(rb"\s+", b"", raw_bytes)
+    cipher = base64.b64decode(clean_b64, validate=True)
+    if not cipher or len(cipher) % 16 != 0:
+        raise ValueError("Encrypted cache length is not a multiple of 16 bytes.")
+
+    inv_sbox = _AES_INV_SBOX
+    td0, td1, td2, td3, rk = _AES_TD0, _AES_TD1, _AES_TD2, _AES_TD3, _AES_RK
+    out = bytearray(len(cipher))
+    rk0, rk1, rk2, rk3 = rk[0], rk[1], rk[2], rk[3]
+    rk56, rk57, rk58, rk59 = rk[56], rk[57], rk[58], rk[59]
+    unpack = int.from_bytes
+
+    for off in range(0, len(cipher), 16):
+        s0 = unpack(cipher[off : off + 4], "big") ^ rk0
+        s1 = unpack(cipher[off + 4 : off + 8], "big") ^ rk1
+        s2 = unpack(cipher[off + 8 : off + 12], "big") ^ rk2
+        s3 = unpack(cipher[off + 12 : off + 16], "big") ^ rk3
+
+        for r in range(1, 14):
+            b = r * 4
+            t0 = td0[(s0 >> 24) & 0xFF] ^ td1[(s3 >> 16) & 0xFF] ^ td2[(s2 >> 8) & 0xFF] ^ td3[s1 & 0xFF] ^ rk[b]
+            t1 = td0[(s1 >> 24) & 0xFF] ^ td1[(s0 >> 16) & 0xFF] ^ td2[(s3 >> 8) & 0xFF] ^ td3[s2 & 0xFF] ^ rk[b + 1]
+            t2 = td0[(s2 >> 24) & 0xFF] ^ td1[(s1 >> 16) & 0xFF] ^ td2[(s0 >> 8) & 0xFF] ^ td3[s3 & 0xFF] ^ rk[b + 2]
+            t3 = td0[(s3 >> 24) & 0xFF] ^ td1[(s2 >> 16) & 0xFF] ^ td2[(s1 >> 8) & 0xFF] ^ td3[s0 & 0xFF] ^ rk[b + 3]
+            s0, s1, s2, s3 = t0, t1, t2, t3
+
+        r0 = ((inv_sbox[(s0 >> 24) & 0xFF] << 24) | (inv_sbox[(s3 >> 16) & 0xFF] << 16) | (inv_sbox[(s2 >> 8) & 0xFF] << 8) | inv_sbox[s1 & 0xFF]) ^ rk56
+        r1 = ((inv_sbox[(s1 >> 24) & 0xFF] << 24) | (inv_sbox[(s0 >> 16) & 0xFF] << 16) | (inv_sbox[(s3 >> 8) & 0xFF] << 8) | inv_sbox[s2 & 0xFF]) ^ rk57
+        r2 = ((inv_sbox[(s2 >> 24) & 0xFF] << 24) | (inv_sbox[(s1 >> 16) & 0xFF] << 16) | (inv_sbox[(s0 >> 8) & 0xFF] << 8) | inv_sbox[s3 & 0xFF]) ^ rk58
+        r3 = ((inv_sbox[(s3 >> 24) & 0xFF] << 24) | (inv_sbox[(s2 >> 16) & 0xFF] << 16) | (inv_sbox[(s1 >> 8) & 0xFF] << 8) | inv_sbox[s0 & 0xFF]) ^ rk59
+
+        out[off : off + 4] = r0.to_bytes(4, "big")
+        out[off + 4 : off + 8] = r1.to_bytes(4, "big")
+        out[off + 8 : off + 12] = r2.to_bytes(4, "big")
+        out[off + 12 : off + 16] = r3.to_bytes(4, "big")
+
+    pad = out[-1]
+    if pad < 1 or pad > 16 or any(b != pad for b in out[-pad:]):
+        raise ValueError("Invalid PKCS7 padding after AES decryption.")
+
+    return json.loads(bytes(out[:-pad]).decode("utf-8"))
+
+
+def _parse_cache_payload(raw_bytes: bytes) -> dict:
+    for wbits in (-15, 47):
+        try:
+            parsed = json.loads(zlib.decompress(raw_bytes, wbits).decode("utf-8"))
+            if isinstance(parsed, dict) and isinstance(parsed.get("level_metadata"), dict):
+                return parsed
+        except Exception:
+            pass
+
+    stripped = raw_bytes.lstrip()
+    if stripped.startswith(b"{"):
+        try:
+            parsed = json.loads(stripped.decode("utf-8"))
+            if isinstance(parsed, dict) and isinstance(parsed.get("level_metadata"), dict):
+                return parsed
+        except Exception:
+            pass
+
+    parsed = _decrypt_reflektone_cache(raw_bytes)
+    if isinstance(parsed, dict) and isinstance(parsed.get("level_metadata"), dict):
+        return parsed
+    raise ValueError("Missing valid 'level_metadata' object in cache JSON.")
+
+
+def validate_and_count_cache(raw_bytes: bytes) -> int:
+    """Validate modern or legacy AstroDX cache JSON and return played chart count."""
+    try:
+        parsed = _parse_cache_payload(raw_bytes)
+    except Exception as exc:
+        raise ValueError(f"Invalid AstroDX cache payload: {exc}") from exc
 
     played = 0
     for meta in parsed["level_metadata"].values():
